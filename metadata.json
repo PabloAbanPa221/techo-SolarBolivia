@@ -1,0 +1,8 @@
+
+{
+  "name": "TechoSolar Bolivia",
+  "description": "SaaS premium para análisis de potencial solar y marketplace de instaladores en Bolivia.",
+  "requestFramePermissions": [
+    "geolocation"
+  ]
+}

@@ -1,0 +1,86 @@
+# =========================
+# Node / Frontend
+# =========================
+node_modules/
+dist/
+build/
+.vite/
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Env
+.env
+.env.*
+!.env.example
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# =========================
+# Python / Backend
+# =========================
+backend/.venv/
+backend/venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+
+# =========================
+# Modelos IA pesados
+# =========================
+backend/roof_api/models/
+backend/**/*.onnx
+backend/**/*.onnx.data
+backend/**/*.pt
+backend/**/*.pth
+backend/**/*.ckpt
+backend/**/*.safetensors
+
+# =========================
+# Datasets / anotaciones / chips / máscaras
+# =========================
+backend/AerialImageDataset/
+backend/data/
+backend/dataset_*/
+backend/dts_roofs_tarija/
+backend/inria_patches/
+backend/inria_small/
+backend/tarija_35_coco_v3/
+backend/tarija_40_coco_v3/
+backend/tarija_dataset_v3_final/
+backend/**/images/
+backend/**/masks/
+backend/**/pred_masks/
+backend/**/chips/
+backend/**/meta/
+backend/**/splits/
+
+# =========================
+# Archivos grandes auxiliares
+# =========================
+*.zip
+*.7z
+*.rar
+*.tar
+*.gz
+*.npz
+*.npy
+
+# =========================
+# Cobertura / temporales
+# =========================
+.coverage
+htmlcov/
+tmp/
+temp/

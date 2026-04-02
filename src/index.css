@@ -1,0 +1,23 @@
+/*
+  Global styles loaded by index.html ("/index.css").
+  -------------------------------------------------
+  This project uses Tailwind via CDN (<script src="https://cdn.tailwindcss.com"></script>),
+  so this file is intentionally plain CSS (no @tailwind directives).
+
+  Purpose:
+  1) Ensure the app can reliably use fullscreen layouts (e.g., MapAnalysisPage).
+  2) Ensure Leaflet maps always have a definite height and width.
+*/
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+/* Leaflet requires an explicit size for the map container */
+.leaflet-container {
+  width: 100%;
+  height: 100%;
+}
