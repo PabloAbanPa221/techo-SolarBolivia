@@ -4,10 +4,12 @@ import {
   TileLayer,
   Polygon,
   CircleMarker,
+  Polyline,
   useMap,
   useMapEvents,
   ZoomControl,
 } from 'react-leaflet';
+
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ChevronRight,
@@ -34,9 +36,10 @@ import { useSolarStore } from '../store/useSolarStore';
 import { InstallerCard } from '../components/Marketplace/InstallerCard';
 import { MarketplaceSummary } from '../components/Marketplace/MarketplaceSummary';
 import { EnvironmentalImpactPanel } from '../components/Analysis/EnvironmentalImpactPanel';
-import { UserRole } from '../types';
+import { UserRole, SuggestedScenario } from '../types';
 import { detectRoof, detectRoofONNX, exportRoofChip, saveRoofFeedback } from '../lib/api/roof';
 import confetti from 'canvas-confetti';
+import { InstallerDetailModal } from '../components/Marketplace/InstallerDetailModal';
 
 function FixLeafletSize() {
   const map = useMap();
@@ -56,6 +59,29 @@ function FixLeafletSize() {
   }, [map]);
 
   return null;
+}
+
+async function computeManualRoofArea(polygon: [number, number][]) {
+  const API_URL = import.meta.env.VITE_ROOF_API_URL as string;
+  if (!API_URL) throw new Error('Falta VITE_ROOF_API_URL');
+
+  const res = await fetch(`${API_URL}/roof/manual-area`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      polygon,
+      
+    }),
+  });
+
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '');
+    throw new Error(`Error calculando techo manual: ${res.status} ${txt}`);
+  }
+
+  return await res.json();
 }
 
 function MapPageStyles() {
@@ -119,12 +145,22 @@ function MapPageStyles() {
 }
 
 const MapAnalysisPage: React.FC = () => {
-  const { step, selectedRoof, results, setSelectedRoof, setStep, reset } = useSolarStore();
+  const {
+    step,
+    selectedRoof,
+    results,
+    setSelectedRoof,
+    setSelectedManualRoof,
+    setStep,
+    reset,
+    recommendedScenarios,
+  } = useSolarStore();
 
   const MB_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN as string;
 
   const installers = useSolarStore((s) => s.installers);
   const loadInstallersFromDb = useSolarStore((s) => (s as any).loadInstallersFromDb);
+
 
   const [ripples, setRipples] = useState<{ id: number; x: number; y: number }[]>([]);
   const [isDetecting, setIsDetecting] = useState(false);
@@ -137,6 +173,9 @@ const MapAnalysisPage: React.FC = () => {
 
   const [selectedClickPoint, setSelectedClickPoint] = useState<[number, number] | null>(null);
   const [showConfirmOverlay, setShowConfirmOverlay] = useState(false);
+  const [manualMode, setManualMode] = useState(false);
+  const [manualPolygon, setManualPolygon] = useState<[number, number][]>([]);
+  const [isSavingManualRoof, setIsSavingManualRoof] = useState(false);
 
   const [lastClickLatLng, setLastClickLatLng] = useState<[number, number] | null>(null);
   const [lastUiZoom, setLastUiZoom] = useState<number | null>(null);
@@ -178,6 +217,8 @@ const MapAnalysisPage: React.FC = () => {
     setLastUiZoom(null);
     setLastDetectionMeta(null);
     setShowConfirmOverlay(false);
+    setManualMode(false);
+    setManualPolygon([]);
   };
 
   const handleRoofFeedback = async (feedback: 'correct' | 'partial' | 'incorrect') => {
@@ -204,6 +245,8 @@ const MapAnalysisPage: React.FC = () => {
         confidence: lastDetectionMeta.confidence ?? 0,
         roof_id: lastDetectionMeta.roof_id,
         polygon_geojson: lastDetectionMeta.geojson,
+        chip_id: lastChipId ?? undefined,
+        source_type: selectedRoof.source === 'fallback' ? 'fallback' : 'model',
       });
 
       if (feedback === 'correct') {
@@ -248,6 +291,11 @@ const MapAnalysisPage: React.FC = () => {
 
         const lat = e.latlng.lat;
         const lng = e.latlng.lng;
+
+        if (manualMode) {
+          setManualPolygon((prev) => [...prev, [lat, lng]]);
+          return;
+        }
 
         setSelectedClickPoint([lat, lng]);
 
@@ -303,6 +351,7 @@ const MapAnalysisPage: React.FC = () => {
             lat,
             lng,
             polygon: out.polygon,
+            polygonGeoJSON: out.geojson,
             source: out.source ?? 'model',
             fallbackNote: out.fallback_note ?? null,
           });
@@ -326,6 +375,10 @@ const MapAnalysisPage: React.FC = () => {
           setIsDetecting(false);
         }
       },
+
+      dblclick() {
+        return;
+      },
     });
 
     return null;
@@ -333,6 +386,8 @@ const MapAnalysisPage: React.FC = () => {
 
   return (
     <div className="fixed left-0 right-0 bottom-0 top-16 z-0">
+
+
       <MapPageStyles />
 
       <AnimatePresence>
@@ -373,7 +428,7 @@ const MapAnalysisPage: React.FC = () => {
                 url={
                   mapMode === 'sat'
                     ? `https://api.mapbox.com/styles/v1/mapbox/satellite-v9/tiles/256/{z}/{x}/{y}?access_token=${MB_TOKEN}`
-                    : 'https://{s}.tile.openstreetmap.org/{z}/{y}/{x}.png'
+                    : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
                 }
                 maxZoom={23}
                 attribution="© Mapbox © OpenStreetMap"
@@ -394,7 +449,48 @@ const MapAnalysisPage: React.FC = () => {
                 />
               )}
 
-              {selectedRoof && (
+              {manualPolygon.length > 0 && (
+                <>
+                  <Polyline
+                    positions={manualPolygon}
+                    pathOptions={{
+                      color: '#22c55e',
+                      weight: 3,
+                      opacity: 1,
+                    }}
+                  />
+
+                  {manualPolygon.length >= 3 && (
+                    <Polygon
+                      positions={manualPolygon}
+                      pathOptions={{
+                        color: '#22c55e',
+                        fillColor: '#22c55e',
+                        fillOpacity: 0.15,
+                        weight: 3,
+                        opacity: 1,
+                      }}
+                    />
+                  )}
+
+                  {manualPolygon.map((point, idx) => (
+                    <CircleMarker
+                      key={`manual-point-${idx}`}
+                      center={point}
+                      radius={6}
+                      pathOptions={{
+                        color: '#ffffff',
+                        weight: 2,
+                        fillColor: '#22c55e',
+                        fillOpacity: 1,
+                      }}
+                    />
+                  ))}
+                </>
+              )}
+
+
+              {selectedRoof?.polygon && selectedRoof.polygon.length >= 3 && (
                 <>
                   <Polygon
                     positions={selectedRoof.polygon}
@@ -419,6 +515,7 @@ const MapAnalysisPage: React.FC = () => {
                   />
                 </>
               )}
+              
             </MapContainer>
 
             <AnimatePresence>
@@ -494,6 +591,150 @@ const MapAnalysisPage: React.FC = () => {
               </div>
             )}
           </div>
+          
+
+          {step === 1 && !datasetMode && (
+            <div className="absolute top-24 left-6 z-[1200] md:top-28 md:left-8">
+              <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-[2rem] border border-slate-200 dark:border-slate-800 shadow-2xl p-4 w-[300px]">
+                <div className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400 mb-2">
+                  Delimitación manual
+                </div>
+
+                <div className="text-sm font-black text-slate-900 dark:text-white mb-2">
+                  ¿La detección no salió bien?
+                </div>
+
+                <div className="text-xs text-slate-500 leading-relaxed mb-4">
+                  Puedes dibujar el contorno del techo punto por punto sobre el mapa y usar ese polígono para la simulación.
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  {!manualMode ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManualMode(true);
+                        setManualPolygon([]);
+                        setSelectedRoof(null);
+                        setShowConfirmOverlay(false);
+                        showToast('Modo manual activado');
+                      }}
+                      className="w-full py-3 rounded-2xl bg-emerald-500 text-white font-black text-[10px] uppercase tracking-widest"
+                    >
+                      Activar modo manual
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (manualPolygon.length < 3) {
+                            showToast('Necesitas al menos 3 puntos');
+                            return;
+                          }
+
+                          try {
+                            setIsSavingManualRoof(true);
+
+                            const out = await computeManualRoofArea(manualPolygon);
+
+                            const centroidLat =
+                              typeof out.centroid_lat === 'number'
+                                ? out.centroid_lat
+                                : manualPolygon.reduce((acc, p) => acc + p[0], 0) / manualPolygon.length;
+
+                            const centroidLng =
+                              typeof out.centroid_lng === 'number'
+                                ? out.centroid_lng
+                                : manualPolygon.reduce((acc, p) => acc + p[1], 0) / manualPolygon.length;
+
+                            const manualRoofId = `manual_${Date.now()}`;
+                            const manualArea = Number(out.area_m2 ?? 0);
+                            const manualGeoJSON = out.polygon_geojson ?? null;
+
+                            setSelectedManualRoof({
+                              id: manualRoofId,
+                              area: manualArea,
+                              lat: centroidLat,
+                              lng: centroidLng,
+                              polygon: manualPolygon,
+                              polygonGeoJSON: manualGeoJSON,
+                              source: 'manual',
+                              confidence: 1,
+                              fallbackNote: null,
+                              chipId: lastChipId ?? null,
+                            });
+
+                            await saveRoofFeedback({
+                              model_version: 'v4',
+                              feedback: 'correct',
+                              lat: centroidLat,
+                              lng: centroidLng,
+                              ui_zoom: lastUiZoom ?? undefined,
+                              infer_zoom: 19,
+                              click_lat: lastClickLatLng?.[0] ?? centroidLat,
+                              click_lng: lastClickLatLng?.[1] ?? centroidLng,
+                              area_m2: manualArea,
+                              confidence: 1,
+                              roof_id: manualRoofId,
+                              polygon_geojson: manualGeoJSON,
+                              manual_polygon_geojson: manualGeoJSON,
+                              chip_id: lastChipId ?? undefined,
+                              chip_width: 512,
+                              chip_height: 512,
+                              source_type: 'manual',
+                            });
+
+                            setManualMode(false);
+                            setManualPolygon([]);
+                            setShowConfirmOverlay(false);
+                            setStep(2);
+                            showToast('Techo manual guardado');
+
+                          } catch (err: any) {
+                            showToast(err?.message || 'No se pudo guardar el techo manual');
+                          } finally {
+                            setIsSavingManualRoof(false);
+                          }
+                        }}
+                        disabled={isSavingManualRoof}
+                        className="w-full py-3 rounded-2xl bg-amber-500 text-slate-900 font-black text-[10px] uppercase tracking-widest disabled:opacity-50"
+                      >
+                        {isSavingManualRoof ? 'Guardando...' : 'Usar techo manual'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setManualPolygon([]);
+                        }}
+                        className="w-full py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-black text-[10px] uppercase tracking-widest"
+                      >
+                        Limpiar puntos
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setManualMode(false);
+                          setManualPolygon([]);
+                          showToast('Modo manual desactivado');
+                        }}
+                        className="w-full py-3 rounded-2xl bg-rose-500 text-white font-black text-[10px] uppercase tracking-widest"
+                      >
+                        Cancelar modo manual
+                      </button>
+
+                      <div className="text-[10px] text-slate-500 font-bold leading-relaxed pt-1">
+                        Puntos marcados: {manualPolygon.length}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
 
           <AnimatePresence>
             {step === 1 && !isDetecting && !showConfirmOverlay && (
@@ -505,7 +746,11 @@ const MapAnalysisPage: React.FC = () => {
               >
                 <div className="w-3 h-3 bg-amber-500 rounded-full animate-ping shadow-[0_0_15px_rgba(245,158,11,0.5)]" />
                 <span className="text-base font-black tracking-tight text-slate-800 dark:text-white uppercase">
-                  {datasetMode && isAdmin ? 'Modo Dataset: toca para guardar chips' : 'Toca el techo de tu vivienda'}
+                  {datasetMode && isAdmin
+                    ? 'Modo Dataset: toca para guardar chips'
+                    : manualMode
+                      ? 'Modo manual: marca los puntos del techo'
+                      : 'Toca el techo de tu vivienda'}
                 </span>
                 {lastChipId && datasetMode && isAdmin && (
                   <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-300">
@@ -667,10 +912,19 @@ const RoofPreviewCard = ({
   onReset,
   compact = false,
 }: {
-  roof: { area: number; lat?: number; lng?: number; polygon: [number, number][] } | null | undefined;
+  roof:
+    | {
+        area: number;
+        lat?: number;
+        lng?: number;
+        polygon?: [number, number][];
+      }
+    | null
+    | undefined;
   onReset?: () => void;
   compact?: boolean;
 }) => {
+
   const MB_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN as string;
 
   const size = compact ? 420 : 520;
@@ -679,14 +933,14 @@ const RoofPreviewCard = ({
   const centerLat =
     typeof roof?.lat === 'number'
       ? roof.lat
-      : roof?.polygon?.length
+      : roof?.polygon && roof.polygon.length > 0
         ? roof.polygon.reduce((acc, p) => acc + p[0], 0) / roof.polygon.length
         : -21.535;
 
   const centerLng =
     typeof roof?.lng === 'number'
       ? roof.lng
-      : roof?.polygon?.length
+      : roof?.polygon && roof.polygon.length > 0
         ? roof.polygon.reduce((acc, p) => acc + p[1], 0) / roof.polygon.length
         : -64.73;
 
@@ -694,6 +948,32 @@ const RoofPreviewCard = ({
     roof && MB_TOKEN
       ? `https://api.mapbox.com/styles/v1/mapbox/satellite-v9/static/${centerLng},${centerLat},${zoom},0/${size}x${size}?access_token=${MB_TOKEN}`
       : '';
+
+const [roofBase64, setRoofBase64] = useState<string | null>(null);
+const setRoofBase64Global = useSolarStore((s: any) => s.setRoofBase64);
+
+  useEffect(() => {
+    if (!staticUrl) return;
+
+    const convert = async () => {
+      try {
+        const res = await fetch(staticUrl);
+        const blob = await res.blob();
+
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const base64 = reader.result as string;
+          setRoofBase64(base64);
+          setRoofBase64Global(base64);
+        };
+        reader.readAsDataURL(blob);
+      } catch (e) {
+        console.error('Error convirtiendo imagen:', e);
+      }
+    };
+
+    convert();
+  }, [staticUrl, setRoofBase64Global]);
 
   const previewPolygon = useMemo<[number, number][]>(() => {
     if (!roof?.polygon || roof.polygon.length < 3) return [];
@@ -876,40 +1156,42 @@ const StepEnergy = () => {
         onReset={() => reset()}
       />
 
-      <div className="bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 p-5 rounded-[2rem]">
-        <div className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400 mb-2">
-          Validación IA
+      {selectedRoof?.source !== 'manual' && (
+        <div className="bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 p-5 rounded-[2rem]">
+          <div className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400 mb-2">
+            Validación IA
+          </div>
+          <div className="text-sm font-black text-slate-900 dark:text-white mb-3">
+            ¿La detección del techo se ve correcta?
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              onClick={() => (window as any).__roofFeedback?.('correct')}
+              disabled={(window as any).__roofFeedbackBusy}
+              className="py-3 rounded-2xl bg-emerald-500 text-white font-black text-[10px] uppercase tracking-widest disabled:opacity-50"
+              type="button"
+            >
+              Correcto
+            </button>
+            <button
+              onClick={() => (window as any).__roofFeedback?.('partial')}
+              disabled={(window as any).__roofFeedbackBusy}
+              className="py-3 rounded-2xl bg-amber-500 text-slate-900 font-black text-[10px] uppercase tracking-widest disabled:opacity-50"
+              type="button"
+            >
+              Más o menos
+            </button>
+            <button
+              onClick={() => (window as any).__roofFeedback?.('incorrect')}
+              disabled={(window as any).__roofFeedbackBusy}
+              className="py-3 rounded-2xl bg-rose-500 text-white font-black text-[10px] uppercase tracking-widest disabled:opacity-50"
+              type="button"
+            >
+              Incorrecto
+            </button>
+          </div>
         </div>
-        <div className="text-sm font-black text-slate-900 dark:text-white mb-3">
-          ¿La detección del techo se ve correcta?
-        </div>
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            onClick={() => (window as any).__roofFeedback?.('correct')}
-            disabled={(window as any).__roofFeedbackBusy}
-            className="py-3 rounded-2xl bg-emerald-500 text-white font-black text-[10px] uppercase tracking-widest disabled:opacity-50"
-            type="button"
-          >
-            Correcto
-          </button>
-          <button
-            onClick={() => (window as any).__roofFeedback?.('partial')}
-            disabled={(window as any).__roofFeedbackBusy}
-            className="py-3 rounded-2xl bg-amber-500 text-slate-900 font-black text-[10px] uppercase tracking-widest disabled:opacity-50"
-            type="button"
-          >
-            Más o menos
-          </button>
-          <button
-            onClick={() => (window as any).__roofFeedback?.('incorrect')}
-            disabled={(window as any).__roofFeedbackBusy}
-            className="py-3 rounded-2xl bg-rose-500 text-white font-black text-[10px] uppercase tracking-widest disabled:opacity-50"
-            type="button"
-          >
-            Incorrecto
-          </button>
-        </div>
-      </div>
+      )}
 
       <div className="bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 p-6 rounded-[2.5rem]">
         <div className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400 mb-3">
@@ -1049,8 +1331,18 @@ const StepEnergy = () => {
 };
 
 const StepReport = ({ onGoToMarketplace }: { onGoToMarketplace: () => void }) => {
-  const { results, selectedRoof, downloadLastQuotePdf, isLoggedIn, energyInput, coverageFraction,reset,setStep } =
-    useSolarStore();
+  
+  const {
+    results,
+    selectedRoof,
+    downloadLastQuotePdf,
+    isLoggedIn,
+    energyInput,
+    coverageFraction,
+    reset,
+    setStep,
+    recommendedScenarios,
+  } = useSolarStore();
 
   const [isDownloading, setIsDownloading] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
@@ -1173,12 +1465,7 @@ const StepReport = ({ onGoToMarketplace }: { onGoToMarketplace: () => void }) =>
       value: `${safeNum(results.hspAnnualUsed, 1)} h`,
       desc: 'Radiación solar histórica usada en el cálculo',
     },
-    {
-      icon: <Shield className="w-4 h-4" />,
-      label: 'Costo solar a 25 años',
-      value: `Bs ${Math.round(solarCost25y).toLocaleString()}`,
-      desc: 'Instalación más operación y mantenimiento',
-    },
+
   ];
 
   return (
@@ -1192,6 +1479,7 @@ const StepReport = ({ onGoToMarketplace }: { onGoToMarketplace: () => void }) =>
             <h4 className="text-xs font-black uppercase tracking-[0.2em] text-slate-900 dark:text-white">
               Simulación solar
             </h4>
+
             <RoofPreviewCard
                 roof={selectedRoof}
                 onReset={() => {
@@ -1315,6 +1603,7 @@ const StepReport = ({ onGoToMarketplace }: { onGoToMarketplace: () => void }) =>
         transition={{ duration: 0.45 }}
         className="bg-gradient-to-br from-emerald-500 to-emerald-600 p-10 rounded-[3.5rem] text-white shadow-[0_30px_60px_-15px_rgba(16,185,129,0.3)] relative overflow-hidden"
       >
+        
         {roofSource === 'fallback' && fallbackNote && (
           <motion.div
             initial={{ opacity: 0, y: 16 }}
@@ -1329,6 +1618,22 @@ const StepReport = ({ onGoToMarketplace }: { onGoToMarketplace: () => void }) =>
             </div>
           </motion.div>
         )}
+
+
+        {roofSource === 'manual' && (
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/40 p-6 rounded-[2.5rem] shadow-sm"
+        >
+          <div className="text-[10px] font-black uppercase tracking-[0.3em] text-emerald-600 mb-2">
+            Delimitación manual
+          </div>
+          <div className="text-sm font-black text-slate-900 dark:text-white leading-snug">
+            Este resultado fue calculado usando un polígono dibujado manualmente por el usuario sobre el mapa.
+          </div>
+        </motion.div>
+      )}
 
         <div className="relative z-10">
           <div className="flex items-center gap-2 mb-2 opacity-80">
@@ -1450,6 +1755,74 @@ const StepReport = ({ onGoToMarketplace }: { onGoToMarketplace: () => void }) =>
         ))}
       </motion.div>
 
+      {recommendedScenarios?.length > 0 && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-6 rounded-[2.5rem] shadow-sm">
+          <div className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400 mb-2">
+            Escenarios sugeridos
+          </div>
+          <div className="text-xl font-black text-slate-900 dark:text-white mb-4">
+            Combinaciones recomendadas para tu caso
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {recommendedScenarios.map((scenario: SuggestedScenario, idx: number) => (
+              <div
+                key={`${scenario.recommendationType}-${idx}`}
+                className="rounded-[2rem] border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-5"
+              >
+                <div className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-500 mb-2">
+                  {scenario.label}
+                </div>
+
+                <div className="text-2xl font-black text-slate-900 dark:text-white mb-1">
+                  {scenario.kwp.toFixed(2)} kWp
+                </div>
+
+                <div className="text-sm text-slate-500 font-medium mb-4">
+                  Cobertura objetivo: {Math.round(scenario.coverageFraction * 100)}%
+                </div>
+
+                <div className="space-y-2 text-sm">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-slate-500">Energía anual</span>
+                    <span className="font-black text-slate-900 dark:text-white">
+                      {Math.round(scenario.annualKwh).toLocaleString()} kWh
+                    </span>
+                  </div>
+
+                  <div className="flex justify-between gap-3">
+                    <span className="text-slate-500">Costo estimado</span>
+                    <span className="font-black text-slate-900 dark:text-white">
+                      Bs {Math.round(scenario.estimatedCostBs).toLocaleString()}
+                    </span>
+                  </div>
+
+                  <div className="flex justify-between gap-3">
+                    <span className="text-slate-500">Ahorro anual</span>
+                    <span className="font-black text-slate-900 dark:text-white">
+                      Bs {Math.round(scenario.savingsBsYear).toLocaleString()}
+                    </span>
+                  </div>
+
+                  <div className="flex justify-between gap-3">
+                    <span className="text-slate-500">ROI</span>
+                    <span className="font-black text-slate-900 dark:text-white">
+                      {scenario.roiYears == null ? '—' : `${scenario.roiYears.toFixed(1)} años`}
+                    </span>
+                  </div>
+                </div>
+
+                {scenario.note && (
+                  <div className="mt-4 text-xs text-slate-500 font-medium leading-relaxed">
+                    {scenario.note}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <EnvironmentalImpactPanel results={results} onSequenceDone={() => setImpactSequenceDone(true)} />
 
       {impactSequenceDone && (
@@ -1566,6 +1939,7 @@ const MiniStat = ({ label, value }: { label: string; value: string }) => (
 
 const MarketplaceOverlay = ({ onBack, installers }: { onBack: () => void; installers: any[] }) => {
   const top = (installers ?? []).slice(0, 6);
+  const [selectedInstaller, setSelectedInstaller] = useState<any | null>(null);
 
   return (
     <motion.div
@@ -1608,11 +1982,23 @@ const MarketplaceOverlay = ({ onBack, installers }: { onBack: () => void; instal
             </div>
           ) : (
             top.map((inst: any) => (
-              <InstallerCard key={inst.id ?? inst.installer_id} installer={inst} onClick={() => {}} />
+              <InstallerCard
+                key={inst.id ?? inst.installer_id}
+                installer={inst}
+                onClick={() => setSelectedInstaller(inst)}
+              />
             ))
           )}
         </div>
       </div>
+      <AnimatePresence>
+        {selectedInstaller && (
+          <InstallerDetailModal
+            installer={selectedInstaller}
+            onClose={() => setSelectedInstaller(null)}
+          />
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 };

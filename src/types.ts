@@ -2,18 +2,38 @@ export enum UserRole {
   GUEST = 'GUEST',
   CUSTOMER = 'CUSTOMER',
   INSTALLER = 'INSTALLER',
-  ADMIN = 'ADMIN'
+  ADMIN = 'ADMIN',
 }
 
 export enum AppState {
   IDLE = 'IDLE',
   LOADING = 'LOADING',
   SUCCESS = 'SUCCESS',
-  ERROR = 'ERROR'
+  ERROR = 'ERROR',
 }
 
 export type AnalysisStep = 1 | 2 | 3 | 4 | 5;
 
+export type RoofSource = 'model' | 'fallback' | 'manual';
+
+export type RoofFeedbackValue = 'correct' | 'partial' | 'incorrect';
+
+export type RoofFeedbackReviewStatus = 'pending' | 'approved' | 'rejected';
+
+export type RoofFeedbackQualityTier =
+  | 'bronze'
+  | 'silver'
+  | 'gold_candidate'
+  | 'gold';
+
+export type TrainingSplit = 'train' | 'val' | 'test';
+
+export type RecommendationType = 'best_roi' | 'balanced' | 'max_coverage';
+
+export interface PolygonGeoJSON {
+  type: 'Polygon';
+  coordinates: number[][][];
+}
 
 export interface User {
   id: string;
@@ -23,14 +43,78 @@ export interface User {
   avatar?: string;
 }
 
-export interface RoofData {
+export interface RoofFeedback {
   id: string;
-  area: number;
+
+  created_at: string;
+  updated_at?: string;
+
+  model_version: string;
+  feedback: RoofFeedbackValue;
+
+  review_status: RoofFeedbackReviewStatus;
+  quality_tier: RoofFeedbackQualityTier;
+  approved_for_training: boolean;
+
+  source_type?: RoofSource | null;
+
   lat: number;
   lng: number;
-  polygon: [number, number][];
-  source?: 'model' | 'fallback';
-  fallbackNote?: string | null;
+  click_lat: number;
+  click_lng: number;
+
+  ui_zoom?: number;
+  infer_zoom?: number;
+
+  area_m2: number;
+  confidence: number;
+
+  roof_id?: string;
+
+  polygon_geojson: PolygonGeoJSON | null;
+  reviewed_polygon_geojson?: PolygonGeoJSON | null;
+  manual_polygon_geojson?: PolygonGeoJSON | null;
+
+  bbox?: any;
+
+  chip_id?: string | null;
+  chip_path?: string | null;
+  mask_path?: string | null;
+  reviewed_mask_path?: string | null;
+
+  click_inside_polygon?: boolean;
+  geom_score?: number;
+  auto_passed?: boolean;
+
+  city?: string;
+  department?: string;
+
+  reviewed_by?: string;
+  reviewed_at?: string;
+
+  export_batch_id?: string;
+  exported_at?: string;
+
+  training_split?: TrainingSplit;
+
+  notes?: string;
+  notes_admin?: string;
+
+  chip_width?: number;
+  chip_height?: number;
+}
+
+export interface SuggestedScenario {
+  label: string;
+  coverageFraction: number;
+  kwp: number;
+  annualKwh: number;
+  estimatedCostBs: number;
+  roiYears: number | null;
+  savingsBsYear: number;
+  recommendationType: RecommendationType;
+  feasible: boolean;
+  note?: string;
 }
 
 export interface RoofAnalysis extends RoofData {
@@ -45,14 +129,8 @@ export interface SolarResult {
   annualKwh: number;
   savingsBs: number;
   roiYears: number;
-  co2Saved: number;
   estimatedCost: number;
-
-  equivalentYearsOfCurrentBill?: number;
-  currentBillAnnualBs?: number;
-  gridCost25yBs?: number;
-  solarCost25yBs?: number;
-  netSavings25yBs?: number;
+  co2Saved?: number;
 
   tariffBsKwh?: number;
   tariffValid?: boolean;
@@ -61,6 +139,12 @@ export interface SolarResult {
   tirPct?: number | null;
   lcoeBsKwh?: number;
   hspAnnualUsed?: number;
+
+  equivalentYearsOfCurrentBill?: number;
+  currentBillAnnualBs?: number;
+  gridCost25yBs?: number;
+  solarCost25yBs?: number;
+  netSavings25yBs?: number;
 
   maxKwpByRoof?: number;
   kwpNeededFor100pct?: number;
@@ -94,12 +178,6 @@ export interface Installer {
   reviewsCount: number;
   phone?: string;
   email?: string;
-  /**
-   * Estado en DB (public.installers.status)
-   * - pending: postuló (aún no visible)
-   * - approved: aprobado por admin (visible)
-   * - rejected: rechazado por admin
-   */
   status: 'pending' | 'approved' | 'rejected';
 }
 
@@ -118,43 +196,20 @@ export interface Lead {
 }
 
 export interface Product {
-  /** DB primary key (public.products.id) */
   id: string;
-
-  /**
-   * Compatibilidad:
-   * - En UI antigua se usaba installerId / price / image
-   * - En DB usamos installer_id / price_bs / image_url
-   */
   installerId?: string;
   installer_id?: string;
-
   name: string;
   brand: string;
-
-  /** Categoría libre (se sugiere dropdown en el dashboard) */
   category: string;
-
-  /** Precio (compat) */
   price?: number;
   price_bs?: number;
-
   currency: string;
-
-  /** Imagen (compat) */
   image?: string;
   image_url?: string | null;
-
-  /** Descripción para clientes (opcional) */
   description?: string | null;
-
-  /** Etiquetas (chips) */
   labels: string[];
-
-  /** Specs: puede venir como JSON libre desde DB */
-  specs: any;
-
-  /** flags DB */
+  specs: unknown;
   is_active?: boolean;
 }
 
@@ -167,4 +222,143 @@ export interface PlatformStats {
   totalLeads: number;
   totalSavingsCalculated: number;
   activeUsers: number;
+}
+
+export type MarketplaceOrderStatus =
+  | 'pending'
+  | 'reviewed'
+  | 'contacted'
+  | 'closed'
+  | 'cancelled';
+
+export interface MarketplaceOrder {
+  id: string;
+  created_at: string;
+  user_id?: string | null;
+  customer_name: string;
+  customer_phone: string;
+  delivery_location?: string | null;
+  notes?: string | null;
+  status: MarketplaceOrderStatus;
+}
+
+export interface MarketplaceOrderItem {
+  id: string;
+  order_id: string;
+  product_id: string;
+  installer_id: string;
+  quantity: number;
+  unit_price_bs: number;
+  product_name: string;
+  product_snapshot: unknown;
+}
+
+export interface InstallerMarketplaceRequestRow {
+  order_id: string;
+  created_at: string;
+  status: MarketplaceOrderStatus;
+  customer_name: string;
+  customer_phone: string;
+  delivery_location?: string | null;
+  notes?: string | null;
+
+  item_id: string;
+  product_id: string;
+  product_name: string;
+  quantity: number;
+  unit_price_bs: number;
+  installer_id: string;
+  product_snapshot: unknown;
+}
+
+export interface RoofFeedbackMonthlyMetrics {
+  month_bucket: string;
+
+  total_samples: number;
+  total_correct: number;
+  total_partial: number;
+  total_incorrect: number;
+
+  total_gold: number;
+  total_gold_candidate: number;
+  total_silver: number;
+  total_bronze: number;
+
+  total_model: number;
+  total_fallback: number;
+  total_manual: number;
+
+  total_reviewed_approved: number;
+  total_reviewed_rejected: number;
+  total_reviewed_pending: number;
+
+  total_approved_for_training: number;
+}
+
+export interface RoofFeedbackMonthlyByModel {
+  month_bucket: string;
+  model_version: string;
+
+  total_samples: number;
+  total_correct: number;
+  total_partial: number;
+  total_incorrect: number;
+
+  total_manual: number;
+  total_fallback: number;
+  total_model: number;
+}
+
+export interface DatasetExportResult {
+  batch_id: string;
+  name: string;
+  total_items: number;
+  export_dir: string;
+}
+
+export interface RoofData {
+  id: string;
+  lat: number;
+  lng: number;
+  area: number;
+  confidence?: number;
+  source?: RoofSource;
+  fallbackNote?: string | null;
+  polygon?: Array<[number, number]>; // [lat, lng]
+  polygonGeoJSON?: PolygonGeoJSON | null;
+  chipId?: string | null;
+}
+
+export interface RoofFeedbackPreview {
+  id: string;
+  chip_url?: string | null;
+  auto_mask_url?: string | null;
+  manual_mask_url?: string | null;
+  reviewed_mask_url?: string | null;
+
+  polygon_geojson?: PolygonGeoJSON | null;
+  manual_polygon_geojson?: PolygonGeoJSON | null;
+  reviewed_polygon_geojson?: PolygonGeoJSON | null;
+
+  chip_id?: string | null;
+  chip_path?: string | null;
+  source_type?: RoofSource | string | null;
+  model_version?: string | null;
+  area_m2?: number | null;
+  confidence?: number | null;
+}
+
+export interface VerifiedRoofFootprint {
+  id: string;
+  feedback_id?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  area_m2?: number | null;
+  confidence?: number | null;
+  geom: PolygonGeoJSON;
+  source_origin?: string | null;
+  model_version?: string | null;
+  approved_at?: string | null;
+  city?: string | null;
+  notes?: string | null;
 }

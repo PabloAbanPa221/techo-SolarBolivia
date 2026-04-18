@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+
 import {
   RoofData,
   SolarResult,
@@ -10,10 +11,34 @@ import {
   User,
   UserRole,
   PlatformStats,
-  CartItem
+  CartItem,
+  SuggestedScenario,
+  RoofFeedback,
+  RoofFeedbackMonthlyMetrics,
+  RoofFeedbackMonthlyByModel,
+  DatasetExportResult,
+  RoofFeedbackReviewStatus,
+  RoofFeedbackQualityTier,
+  RoofSource,
+  TrainingSplit,
+  PolygonGeoJSON,
+  MarketplaceOrderStatus,
+  InstallerMarketplaceRequestRow,
+  MarketplaceOrder,
+  MarketplaceOrderItem,
 } from '../types';
+
 import { fetchApprovedInstallers, fetchPublicProducts } from '../lib/api/public';
 import { pvBasic } from '../lib/api/pv';
+
+import {
+  listRoofFeedbackAdmin,
+  reviewRoofFeedbackAdmin,
+  getRoofFeedbackMonthlyMetrics,
+  getRoofFeedbackMonthlyByModel,
+  exportTrainingDataset,
+} from '../lib/api/roof';
+
 import { supabase } from '../lib/supabaseClient';
 
 // -----------------------------------------------------------------------------
@@ -55,6 +80,8 @@ interface SolarStore {
   user: User | null;
   isLoggedIn: boolean;
   authReady: boolean;
+  roofBase64: string | null;
+  setRoofBase64: (img: string | null) => void;
   login: (email: string, role: UserRole) => void;
   loginAdminWithPassword: (email: string, password: string) => Promise<void>;
   loginInstallerWithPassword: (email: string, password: string) => Promise<void>;
@@ -70,6 +97,16 @@ interface SolarStore {
   clearCart: () => void;
   getCartTotal: () => number;
   processOrder: (customerData: { name: string; phone: string; location: string }) => void;
+  submitMarketplaceOrder: (payload: {
+    name: string;
+    phone: string;
+    location: string;
+    notes?: string;
+  }) => Promise<{ orderId: string; totalItems: number }>;
+
+  installerMarketplaceRequests: InstallerMarketplaceRequestRow[];
+  loadMyMarketplaceRequests: () => Promise<void>;
+  updateMarketplaceRequestStatus: (orderId: string, status: MarketplaceOrderStatus) => Promise<void>;
 
   // Platform Analytics
   stats: PlatformStats;
@@ -79,10 +116,10 @@ interface SolarStore {
   step: AnalysisStep;
   selectedRoof: RoofData | null;
   energyInput: { billBs: number; consumptionKwh: number };
-  
   userCategory: QuickCategory;
   results: SolarResult | null;
   coverageFraction: number;
+  recommendedScenarios: SuggestedScenario[];
 
   lastQuote: null | { id: string; publicToken: string };
   lastLead: null | { name?: string | null; phone?: string | null; city?: string | null };
@@ -93,19 +130,71 @@ interface SolarStore {
   myProducts: Product[];
 
   leads: Lead[];
+  
   installerProfile: Partial<Installer>;
+  // ML / feedback supervision
+  roofFeedbackItems: RoofFeedback[];
+  roofFeedbackMonthlyMetrics: RoofFeedbackMonthlyMetrics[];
+  roofFeedbackMonthlyByModel: RoofFeedbackMonthlyByModel[];
+  datasetExportResult: DatasetExportResult | null;
+  isLoadingRoofFeedback: boolean;
+  isReviewingRoofFeedback: boolean;
+  isExportingTrainingDataset: boolean;
+  
 
   loadInstallersFromDb: () => Promise<void>;
   loadProductsFromDb: () => Promise<void>;
+  
+  loadRoofFeedbackAdmin: (params?: {
+    month?: string;
+    review_status?: RoofFeedbackReviewStatus;
+    quality_tier?: RoofFeedbackQualityTier;
+    source_type?: RoofSource;
+    model_version?: string;
+    approved_for_training?: boolean;
+    limit?: number;
+  }) => Promise<void>;
+
+  loadRoofFeedbackMonthlyMetrics: () => Promise<void>;
+  loadRoofFeedbackMonthlyByModel: () => Promise<void>;
+
+  reviewRoofFeedbackItem: (
+    feedbackId: string,
+    payload: {
+      review_status: RoofFeedbackReviewStatus;
+      quality_tier?: RoofFeedbackQualityTier;
+      approved_for_training?: boolean;
+      notes_admin?: string | null;
+      reviewed_polygon_geojson?: PolygonGeoJSON | null;
+      reviewed_mask_path?: string | null;
+      training_split?: TrainingSplit;
+    }
+  ) => Promise<void>;
+
+  exportRoofTrainingDataset: (payload: {
+    name: string;
+    notes?: string | null;
+    include_gold?: boolean;
+    include_silver?: boolean;
+    include_gold_candidate?: boolean;
+    only_approved_for_training?: boolean;
+    month?: string;
+    model_version?: string;
+    source_type?: RoofSource;
+    limit?: number;
+    val_ratio?: number;
+    test_ratio?: number;
+  }) => Promise<DatasetExportResult>;
 
   setStep: (step: AnalysisStep) => void;
-
   setSelectedRoof: (roof: RoofData | null) => void;
+  setSelectedManualRoof: (roof: RoofData) => void;
 
   setEnergyInput: (patch: Partial<{ billBs: number; consumptionKwh: number }>) => void;
   setCoverageFraction: (fraction: number) => void;
   setUserCategory: (category: QuickCategory) => void;
   calculateResults: () => Promise<void>;
+  calculateRecommendedScenarios: () => Promise<void>;
 
   saveQuote: (lead?: { name?: string; phone?: string; city?: string }) => Promise<{ id: string; publicToken: string }>;
   downloadLastQuotePdf: (lead?: { name?: string; phone?: string; city?: string }) => Promise<void>;
@@ -127,6 +216,7 @@ interface SolarStore {
     description?: string | null;
     phone?: string | null;
     logo_url?: string | null;
+    installed_kwp_price_bs?: number | null;
   }) => Promise<void>;
 
   deleteMyProduct: (productId: string) => Promise<void>;
@@ -154,6 +244,8 @@ export const useSolarStore = create<SolarStore>()(
       user: null,
       isLoggedIn: false,
       authReady: false,
+      roofBase64: null,
+      setRoofBase64: (img) => set({ roofBase64: img }),
 
       initAuthListener: () => {
         if (authListenerInstalled) return;
@@ -186,8 +278,8 @@ export const useSolarStore = create<SolarStore>()(
             id: genId('u'),
             name: email.split('@')[0] ?? 'usuario',
             email,
-            role
-          }
+            role,
+          },
         }),
 
       loginAdminWithPassword: async (email, password) => {
@@ -217,7 +309,7 @@ export const useSolarStore = create<SolarStore>()(
 
         set({
           isLoggedIn: true,
-          user: { id: uid, name: email.split('@')[0] ?? 'admin', email, role: UserRole.ADMIN }
+          user: { id: uid, name: email.split('@')[0] ?? 'admin', email, role: UserRole.ADMIN },
         });
       },
 
@@ -249,7 +341,7 @@ export const useSolarStore = create<SolarStore>()(
 
         set({
           isLoggedIn: true,
-          user: { id: uid, name: email.split('@')[0] ?? 'instalador', email, role: UserRole.INSTALLER }
+          user: { id: uid, name: email.split('@')[0] ?? 'instalador', email, role: UserRole.INSTALLER },
         });
       },
 
@@ -276,7 +368,7 @@ export const useSolarStore = create<SolarStore>()(
             id: uid,
             name: email ? email.split('@')[0] : 'usuario',
             email,
-            role: UserRole.CUSTOMER
+            role: UserRole.CUSTOMER,
           };
 
           set({ isLoggedIn: true, user: baseUser });
@@ -294,7 +386,7 @@ export const useSolarStore = create<SolarStore>()(
           if (adminRow) {
             set({
               isLoggedIn: true,
-              user: { id: uid, name: email ? email.split('@')[0] : 'usuario', email, role: UserRole.ADMIN }
+              user: { id: uid, name: email ? email.split('@')[0] : 'usuario', email, role: UserRole.ADMIN },
             });
             return;
           }
@@ -316,8 +408,8 @@ export const useSolarStore = create<SolarStore>()(
               isLoggedIn: true,
               user: {
                 ...baseUser,
-                role: UserRole.INSTALLER
-              }
+                role: UserRole.INSTALLER,
+              },
             });
           }
         } finally {
@@ -345,7 +437,7 @@ export const useSolarStore = create<SolarStore>()(
             return {
               cart: state.cart.map((item) =>
                 item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item
-              )
+              ),
             };
           }
           return { cart: [...state.cart, { ...product, quantity: 1 }] };
@@ -359,7 +451,7 @@ export const useSolarStore = create<SolarStore>()(
               return { ...item, quantity: newQty };
             }
             return item;
-          })
+          }),
         })),
 
       removeFromCart: (productId) =>
@@ -394,12 +486,154 @@ export const useSolarStore = create<SolarStore>()(
             timestamp: Date.now(),
             status: 'pending',
             reportAttached: false,
-            orderItems: items.map((i) => `${i.quantity}x ${i.name}`)
+            orderItems: items.map((i) => `${i.quantity}x ${i.name}`),
           };
           set((state) => ({ leads: [lead, ...state.leads] }));
         });
 
         set({ cart: [] });
+      },
+
+      submitMarketplaceOrder: async ({ name, phone, location, notes }) => {
+        const { cart, user, clearCart } = get();
+
+        if (!cart || cart.length === 0) {
+          throw new Error('El carrito está vacío.');
+        }
+
+        const cleanName = String(name || '').trim();
+        const cleanPhone = String(phone || '').trim();
+        const cleanLocation = String(location || '').trim();
+        const cleanNotes = String(notes || '').trim();
+
+        if (!cleanName) throw new Error('Ingresa tu nombre.');
+        if (!cleanPhone) throw new Error('Ingresa tu WhatsApp o teléfono.');
+        if (!cleanLocation) throw new Error('Ingresa tu ubicación o referencia.');
+
+        const { data: sessionData, error: sessErr } = await supabase.auth.getSession();
+        if (sessErr) throw sessErr;
+
+        const uid = sessionData.session?.user?.id ?? null;
+
+        const { data: orderRows, error: orderErr } = await supabase
+          .from('marketplace_orders')
+          .insert({
+            user_id: uid,
+            customer_name: cleanName,
+            customer_phone: cleanPhone,
+            delivery_location: cleanLocation,
+            notes: cleanNotes || null,
+            status: 'pending',
+          })
+          .select('id')
+          .limit(1);
+
+        if (orderErr) throw orderErr;
+
+        const orderId = (orderRows as any[])?.[0]?.id;
+        if (!orderId) throw new Error('No se pudo crear la solicitud.');
+
+        const itemsToInsert = cart.map((item) => {
+          const installerId = item.installerId ?? item.installer_id ?? '';
+          if (!installerId) {
+            throw new Error(`El producto "${item.name}" no tiene instalador asociado.`);
+          }
+
+          const unitPrice = Number(item.price_bs ?? item.price ?? 0);
+
+          return {
+            order_id: orderId,
+            product_id: item.id,
+            installer_id: installerId,
+            quantity: Number(item.quantity ?? 1),
+            unit_price_bs: unitPrice,
+            product_name: item.name,
+            product_snapshot: {
+              id: item.id,
+              name: item.name,
+              brand: item.brand ?? '',
+              category: item.category ?? '',
+              image_url: item.image_url ?? item.image ?? null,
+              currency: item.currency ?? 'Bs',
+              price_bs: unitPrice,
+              installer_company_name: (item as any).installer_company_name ?? null,
+            },
+          };
+        });
+
+        const { error: itemsErr } = await supabase
+          .from('marketplace_order_items')
+          .insert(itemsToInsert as any[]);
+
+        if (itemsErr) throw itemsErr;
+
+        clearCart();
+
+        return {
+          orderId,
+          totalItems: itemsToInsert.length,
+        };
+      },
+
+      loadMyMarketplaceRequests: async () => {
+        const installerId = await getMyInstallerId();
+
+        const { data, error } = await supabase
+          .from('marketplace_order_items')
+          .select(`
+            id,
+            order_id,
+            product_id,
+            installer_id,
+            quantity,
+            unit_price_bs,
+            product_name,
+            product_snapshot,
+            marketplace_orders!inner (
+              id,
+              created_at,
+              status,
+              customer_name,
+              customer_phone,
+              delivery_location,
+              notes
+            )
+          `)
+          .eq('installer_id', installerId)
+          .order('created_at', { foreignTable: 'marketplace_orders', ascending: false });
+
+        if (error) throw error;
+
+        const rows: InstallerMarketplaceRequestRow[] = (data ?? []).map((r: any) => ({
+          order_id: r.order_id,
+          created_at: r.marketplace_orders?.created_at,
+          status: r.marketplace_orders?.status,
+          customer_name: r.marketplace_orders?.customer_name,
+          customer_phone: r.marketplace_orders?.customer_phone,
+          delivery_location: r.marketplace_orders?.delivery_location ?? null,
+          notes: r.marketplace_orders?.notes ?? null,
+
+          item_id: r.id,
+          product_id: r.product_id,
+          product_name: r.product_name,
+          quantity: Number(r.quantity ?? 1),
+          unit_price_bs: Number(r.unit_price_bs ?? 0),
+          installer_id: r.installer_id,
+          product_snapshot: r.product_snapshot ?? {},
+        }));
+
+        set({ installerMarketplaceRequests: rows });
+      },
+
+      updateMarketplaceRequestStatus: async (orderId, status) => {
+        const { error } = await supabase
+          .from('marketplace_orders')
+          .update({ status })
+          .eq('id', orderId);
+
+        if (error) throw error;
+
+        await get().loadMyMarketplaceRequests();
       },
 
       // -------------------------
@@ -409,12 +643,12 @@ export const useSolarStore = create<SolarStore>()(
         totalSimulations: 1248,
         totalLeads: 452,
         totalSavingsCalculated: 850000,
-        activeUsers: 342
+        activeUsers: 342,
       },
 
       incrementSimulations: () =>
         set((state) => ({
-          stats: { ...state.stats, totalSimulations: state.stats.totalSimulations + 1 }
+          stats: { ...state.stats, totalSimulations: state.stats.totalSimulations + 1 },
         })),
 
       // -------------------------
@@ -426,20 +660,35 @@ export const useSolarStore = create<SolarStore>()(
       userCategory: 'residential',
       results: null,
       coverageFraction: 1.0,
+      recommendedScenarios: [],
       lastQuote: null,
       lastLead: null,
 
       installerProfile: {
         name: 'SolarTech Bolivia S.R.L.',
+        city: 'Santa Cruz, Bolivia',
         location: 'Santa Cruz, Bolivia',
         description: 'Expertos en soluciones fotovoltaicas residenciales e industriales.',
         verified: true,
-        services: ['On-grid', 'Baterías', 'Mantenimiento']
-      },
+        services: ['On-grid', 'Baterías', 'Mantenimiento'],
+        phone: '',
+        image: '',
+        logo_url: '',
+        installed_kwp_price_bs: null,
+      } as any,
+
+      roofFeedbackItems: [],
+      roofFeedbackMonthlyMetrics: [],
+      roofFeedbackMonthlyByModel: [],
+      datasetExportResult: null,
+      isLoadingRoofFeedback: false,
+      isReviewingRoofFeedback: false,
+      isExportingTrainingDataset: false,
 
       installers: [],
       products: [],
       myProducts: [],
+      installerMarketplaceRequests: [],
 
       leads: [
         {
@@ -451,8 +700,8 @@ export const useSolarStore = create<SolarStore>()(
           analysisSummary: '35m² - 5.4 kWp',
           timestamp: Date.now() - 3600000,
           status: 'pending',
-          reportAttached: true
-        }
+          reportAttached: true,
+        },
       ],
 
       // -------------------------
@@ -474,7 +723,7 @@ export const useSolarStore = create<SolarStore>()(
             currency: 'Bs',
             image: (r as any).logo_url ?? '',
             services: [],
-            status: 'approved'
+            status: 'approved',
           })) as Installer[];
 
           set({ installers });
@@ -503,12 +752,144 @@ export const useSolarStore = create<SolarStore>()(
             labels: Array.isArray(r.labels) ? r.labels : [],
             specs: (r as any).specs ?? null,
             installer_company_name: (r as any).installers?.company_name ?? undefined,
-            installer_logo_url: (r as any).installers?.logo_url ?? undefined
+            installer_logo_url: (r as any).installers?.logo_url ?? undefined,
           })) as Product[];
           set({ products });
         } catch (e) {
           console.error('loadProductsFromDb error', e);
           set({ products: [] });
+        }
+      },
+
+      // -------------------------
+      // ML / Feedback supervision
+      // -------------------------
+      loadRoofFeedbackAdmin: async (params) => {
+        try {
+          set({ isLoadingRoofFeedback: true });
+
+          const out = await listRoofFeedbackAdmin({
+            month: params?.month,
+            review_status: params?.review_status,
+            quality_tier: params?.quality_tier,
+            source_type: params?.source_type,
+            model_version: params?.model_version,
+            approved_for_training: params?.approved_for_training,
+            limit: params?.limit ?? 100,
+          });
+
+          set({
+            roofFeedbackItems: out.items ?? [],
+          });
+        } catch (err) {
+          console.warn('loadRoofFeedbackAdmin error', err);
+          set({ roofFeedbackItems: [] });
+          throw err;
+        } finally {
+          set({ isLoadingRoofFeedback: false });
+        }
+      },
+
+      loadRoofFeedbackMonthlyMetrics: async () => {
+        try {
+          const out = await getRoofFeedbackMonthlyMetrics();
+          set({
+            roofFeedbackMonthlyMetrics: out.rows ?? [],
+          });
+        } catch (err) {
+          console.warn('loadRoofFeedbackMonthlyMetrics error', err);
+          set({ roofFeedbackMonthlyMetrics: [] });
+          throw err;
+        }
+      },
+
+      loadRoofFeedbackMonthlyByModel: async () => {
+        try {
+          const out = await getRoofFeedbackMonthlyByModel();
+          set({
+            roofFeedbackMonthlyByModel: out.rows ?? [],
+          });
+        } catch (err) {
+          console.warn('loadRoofFeedbackMonthlyByModel error', err);
+          set({ roofFeedbackMonthlyByModel: [] });
+          throw err;
+        }
+      },
+
+      reviewRoofFeedbackItem: async (feedbackId, payload) => {
+        try {
+          set({ isReviewingRoofFeedback: true });
+
+          await reviewRoofFeedbackAdmin(feedbackId, payload);
+          await get().loadRoofFeedbackAdmin({ limit: 100 });
+
+          set((state) => ({
+            roofFeedbackItems: state.roofFeedbackItems.map((item) =>
+              item.id === feedbackId
+                ? {
+                    ...item,
+                    review_status: payload.review_status,
+                    quality_tier: payload.quality_tier ?? item.quality_tier,
+                    approved_for_training:
+                      payload.approved_for_training ?? item.approved_for_training,
+                    notes_admin:
+                      payload.notes_admin !== undefined
+                        ? payload.notes_admin ?? undefined
+                        : item.notes_admin,
+                    reviewed_polygon_geojson:
+                      payload.reviewed_polygon_geojson !== undefined
+                        ? payload.reviewed_polygon_geojson ?? undefined
+                        : item.reviewed_polygon_geojson,
+                    reviewed_mask_path:
+                      payload.reviewed_mask_path !== undefined
+                        ? payload.reviewed_mask_path ?? undefined
+                        : item.reviewed_mask_path,
+                    training_split:
+                      payload.training_split !== undefined
+                        ? payload.training_split
+                        : item.training_split,
+                    reviewed_at: new Date().toISOString(),
+                  }
+                : item
+            ),
+          }));
+        } catch (err) {
+          console.warn('reviewRoofFeedbackItem error', err);
+          throw err;
+        } finally {
+          set({ isReviewingRoofFeedback: false });
+        }
+      },
+
+      exportRoofTrainingDataset: async (payload) => {
+        try {
+          set({ isExportingTrainingDataset: true });
+
+          const out = await exportTrainingDataset({
+            name: payload.name,
+            notes: payload.notes ?? null,
+            include_gold: payload.include_gold ?? true,
+            include_silver: payload.include_silver ?? false,
+            include_gold_candidate: payload.include_gold_candidate ?? true,
+            only_approved_for_training: payload.only_approved_for_training ?? true,
+            month: payload.month,
+            model_version: payload.model_version,
+            source_type: payload.source_type,
+            limit: payload.limit ?? 500,
+            val_ratio: payload.val_ratio ?? 0.15,
+            test_ratio: payload.test_ratio ?? 0.1,
+          });
+
+          set({
+            datasetExportResult: out,
+          });
+
+          return out;
+        } catch (err) {
+          console.warn('exportRoofTrainingDataset error', err);
+          throw err;
+        } finally {
+          set({ isExportingTrainingDataset: false });
         }
       },
 
@@ -532,7 +913,7 @@ export const useSolarStore = create<SolarStore>()(
           currency: 'Bs',
           image: '',
           services: [],
-          status: (r.status ?? 'pending') as Installer['status']
+          status: (r.status ?? 'pending') as Installer['status'],
         });
 
         const { data: pend, error: e1 } = await supabase
@@ -551,7 +932,7 @@ export const useSolarStore = create<SolarStore>()(
 
         return {
           pending: (pend ?? []).map(mapRow),
-          approved: (appr ?? []).map(mapRow)
+          approved: (appr ?? []).map(mapRow),
         };
       },
 
@@ -586,7 +967,7 @@ export const useSolarStore = create<SolarStore>()(
           currency: 'Bs',
           image: '',
           services: [],
-          status: r.status
+          status: r.status,
         });
 
         const all = [...(pend ?? []).map(mapRow), ...(appr ?? []).map(mapRow)];
@@ -594,7 +975,7 @@ export const useSolarStore = create<SolarStore>()(
 
         return {
           pending: (pend ?? []).map(mapRow),
-          approved: (appr ?? []).map(mapRow)
+          approved: (appr ?? []).map(mapRow),
         };
       },
 
@@ -627,10 +1008,11 @@ export const useSolarStore = create<SolarStore>()(
         const { data, error } = await supabase
           .from('installers')
           .select(
-            'installer_id, company_name, representative_name, city, description, status, verified, rating_avg, rating_count'
+            'installer_id, company_name, representative_name, city, description, status, verified, rating_avg, rating_count, phone, logo_url, installed_kwp_price_bs'
           )
           .eq('auth_user_id', uid)
           .maybeSingle();
+
         if (error) throw error;
         if (!data) throw new Error('Tu cuenta no tiene perfil de instalador.');
 
@@ -638,13 +1020,17 @@ export const useSolarStore = create<SolarStore>()(
           installerProfile: {
             id: data.installer_id,
             name: data.company_name,
-            // @ts-expect-error compat local
             representative_name: data.representative_name ?? '',
+            city: data.city ?? 'Bolivia',
             location: data.city ?? 'Bolivia',
             description: data.description ?? '',
             verified: !!data.verified,
-            status: data.status as any
-          }
+            status: data.status as any,
+            phone: data.phone ?? '',
+            image: data.logo_url ?? '',
+            logo_url: data.logo_url ?? '',
+            installed_kwp_price_bs: data.installed_kwp_price_bs ?? null,
+          } as any,
         });
       },
 
@@ -692,7 +1078,7 @@ export const useSolarStore = create<SolarStore>()(
           image_url: r.image_url ?? null,
           description: r.description ?? null,
           labels: Array.isArray(r.labels) ? r.labels : [],
-          specs: r.specs ?? null
+          specs: r.specs ?? null,
         })) as Product[];
 
         set({ myProducts: products });
@@ -726,7 +1112,7 @@ export const useSolarStore = create<SolarStore>()(
           p_image_url: (product as any).image_url ?? (product as any).image ?? null,
           p_labels: product.labels ?? [],
           p_specs: product.specs ?? [],
-          p_is_active: true
+          p_is_active: true,
         });
 
         if (tryRpc.error) {
@@ -753,7 +1139,7 @@ export const useSolarStore = create<SolarStore>()(
             description: (product as any).description ?? null,
             labels: product.labels ?? [],
             specs: product.specs ?? [],
-            is_active: true
+            is_active: true,
           });
 
           if (insErr) throw insErr;
@@ -783,7 +1169,7 @@ export const useSolarStore = create<SolarStore>()(
 
           if (data) {
             set((state) => ({
-              myProducts: (state.myProducts ?? []).map((p) => (p.id === productId ? ({ ...p, ...(data as any) } as any) : p))
+              myProducts: (state.myProducts ?? []).map((p) => (p.id === productId ? ({ ...p, ...(data as any) } as any) : p)),
             }));
           }
 
@@ -800,7 +1186,7 @@ export const useSolarStore = create<SolarStore>()(
           if (error) throw error;
 
           set((state) => ({
-            myProducts: (state.myProducts ?? []).filter((p) => p.id !== productId)
+            myProducts: (state.myProducts ?? []).filter((p) => p.id !== productId),
           }));
 
           await get().loadProductsFromDb();
@@ -814,18 +1200,27 @@ export const useSolarStore = create<SolarStore>()(
         await get().deleteMyProductDb(productId);
       },
 
-      updateMyInstallerProfileDb: async (payload: any) => {
+      updateMyInstallerProfileDb: async (payload: {
+        company_name: string;
+        city: string;
+        description?: string | null;
+        phone?: string | null;
+        logo_url?: string | null;
+        installed_kwp_price_bs?: number | null;
+      }) => {
         try {
           const { error: rpcErr } = await supabase.rpc('update_my_installer_profile', {
             p_company_name: payload.company_name,
             p_city: payload.city,
             p_description: payload.description ?? null,
             p_phone: payload.phone ?? null,
-            p_logo_url: payload.logo_url ?? null
+            p_logo_url: payload.logo_url ?? null,
+            p_installed_kwp_price_bs: payload.installed_kwp_price_bs ?? null,
           });
 
           if (rpcErr) {
             console.warn('update_my_installer_profile rpc not available, fallback update', rpcErr);
+
             const { data: sess } = await supabase.auth.getSession();
             const uid = sess.session?.user?.id;
             if (!uid) throw rpcErr;
@@ -837,7 +1232,8 @@ export const useSolarStore = create<SolarStore>()(
                 city: payload.city,
                 description: payload.description ?? null,
                 phone: payload.phone ?? null,
-                logo_url: payload.logo_url ?? null
+                logo_url: payload.logo_url ?? null,
+                installed_kwp_price_bs: payload.installed_kwp_price_bs ?? null,
               } as any)
               .eq('auth_user_id', uid);
 
@@ -865,7 +1261,7 @@ export const useSolarStore = create<SolarStore>()(
           status: 'pending',
           verified: false,
           rating_avg: 0,
-          rating_count: 0
+          rating_count: 0,
         });
         if (error) throw error;
       },
@@ -887,6 +1283,16 @@ export const useSolarStore = create<SolarStore>()(
           step: (roof ? 2 : 1) as AnalysisStep,
         }),
 
+      setSelectedManualRoof: (roof) =>
+        set({
+          selectedRoof: {
+            ...roof,
+            source: 'manual',
+            fallbackNote: null,
+          },
+          step: 2 as AnalysisStep,
+        }),
+
       setEnergyInput: (patch) =>
         set((state) => ({
           energyInput: {
@@ -906,80 +1312,145 @@ export const useSolarStore = create<SolarStore>()(
         if (get().results) void get().calculateResults();
       },
 
-calculateResults: async () => {
-  const {
-    selectedRoof,
-    energyInput,
-    incrementSimulations,
-    coverageFraction,
-    userCategory
-  } = get();
+      calculateRecommendedScenarios: async () => {
+        const { selectedRoof, energyInput, userCategory } = get();
 
-  if (!selectedRoof) return;
-  if (!energyInput?.billBs || !energyInput?.consumptionKwh) return;
+        if (!selectedRoof || !energyInput?.billBs || !energyInput?.consumptionKwh) {
+          set({ recommendedScenarios: [] });
+          return;
+        }
 
-  incrementSimulations();
+        const candidates = [
+          { label: 'Mejor retorno', coverage: 0.7, recommendationType: 'best_roi' as const },
+          { label: 'Equilibrado', coverage: 0.85, recommendationType: 'balanced' as const },
+          { label: 'Máxima cobertura', coverage: 1.0, recommendationType: 'max_coverage' as const },
+        ];
 
-  const out = await pvBasic({
-    area_m2: selectedRoof.area,
-    bill_bs_month: energyInput.billBs,
-    consumption_kwh_month: energyInput.consumptionKwh,
-    lat: selectedRoof.lat,
-    lng: selectedRoof.lng,
-    coverage_fraction: coverageFraction,
-    category: userCategory,
-  });
+        const scenarios = await Promise.all(
+          candidates.map(async (candidate) => {
+            try {
+              const out = await pvBasic({
+                area_m2: selectedRoof.area,
+                bill_bs_month: energyInput.billBs,
+                consumption_kwh_month: energyInput.consumptionKwh,
+                lat: selectedRoof.lat,
+                lng: selectedRoof.lng,
+                category: userCategory,
+                coverage_fraction: candidate.coverage,
+              });
 
-  const kwp = Number(out.kwp ?? 0);
-  const annualKwh = Math.round(Number(out.annual_kwh ?? 0));
-  const savingsBs = Math.round(Number(out.savings_bs_year ?? 0));
-  const estimatedCost = Math.round(Number(out.estimated_cost_bs ?? 0));
-  const roiYears = out.roi_years == null ? 0 : Number(out.roi_years);
+              const requested = candidate.coverage;
+              const applied = Number(out.recommended_coverage_fraction ?? requested);
+              const feasible = Math.abs(applied - requested) < 0.02 || requested === 1.0;
 
-  set({
-    results: {
-      kwp,
-      annualKwh,
-      savingsBs,
-      roiYears,
-      estimatedCost,
+              return {
+                label: candidate.label,
+                coverageFraction: requested,
+                kwp: Number(out.kwp ?? 0),
+                annualKwh: Number(out.annual_kwh ?? 0),
+                estimatedCostBs: Number(out.estimated_cost_bs ?? 0),
+                roiYears: out.roi_years == null ? null : Number(out.roi_years),
+                savingsBsYear: Number(out.savings_bs_year ?? 0),
+                recommendationType: candidate.recommendationType,
+                feasible,
+                note: out.guidance_note ?? undefined,
+              };
+            } catch {
+              return {
+                label: candidate.label,
+                coverageFraction: candidate.coverage,
+                kwp: 0,
+                annualKwh: 0,
+                estimatedCostBs: 0,
+                roiYears: null,
+                savingsBsYear: 0,
+                recommendationType: candidate.recommendationType,
+                feasible: false,
+                note: 'No se pudo calcular este escenario',
+              };
+            }
+          })
+        );
 
-      co2Saved: Number((annualKwh * 0.00054).toFixed(2)),
+        set({ recommendedScenarios: scenarios });
+      },
 
-      tariffBsKwh: out.tariff_bs_kwh ?? undefined,
-      tariffValid: out.tariff_valid ?? undefined,
-      tariffNote: out.tariff_note ?? null,
-      vanBs: out.van_bs ?? undefined,
-      tirPct: out.tir_pct ?? null,
-      lcoeBsKwh: out.lcoe_bs_kwh ?? undefined,
-      hspAnnualUsed: out.hsp_annual_used ?? undefined,
+      calculateResults: async () => {
+        const {
+          selectedRoof,
+          energyInput,
+          incrementSimulations,
+          coverageFraction,
+          userCategory,
+        } = get();
 
-      equivalentYearsOfCurrentBill: out.equivalent_years_of_current_bill ?? undefined,
-      currentBillAnnualBs: out.current_bill_annual_bs ?? undefined,
-      gridCost25yBs: out.grid_cost_25y_bs ?? undefined,
-      solarCost25yBs: out.solar_cost_25y_bs ?? undefined,
-      netSavings25yBs: out.net_savings_25y_bs ?? undefined,
+        if (!selectedRoof) return;
+        if (!energyInput?.billBs || !energyInput?.consumptionKwh) return;
 
-      maxKwpByRoof: out.max_kwp_by_roof ?? undefined,
-      kwpNeededFor100pct: out.kwp_needed_for_100pct ?? undefined,
-      maxCoverageFractionByRoof: out.max_coverage_fraction_by_roof ?? undefined,
-      recommendedCoverageFraction: out.recommended_coverage_fraction ?? undefined,
-      guidanceNote: out.guidance_note ?? undefined,
+        incrementSimulations();
 
-      roofLimitReached: out.roof_limit_reached ?? undefined,
-      requiredAreaM2: out.required_area_m2 ?? undefined,
-      usableAreaM2: out.usable_area_m2 ?? undefined,
+        const out = await pvBasic({
+          area_m2: selectedRoof.area,
+          bill_bs_month: energyInput.billBs,
+          consumption_kwh_month: energyInput.consumptionKwh,
+          lat: selectedRoof.lat,
+          lng: selectedRoof.lng,
+          coverage_fraction: coverageFraction,
+          category: userCategory,
+        });
 
-      co2AvoidedAnnualKg: out.co2_avoided_annual_kg ?? undefined,
-      co2Avoided25yKg: out.co2_avoided_25y_kg ?? undefined,
-      carbonFootprintInitialKg: out.carbon_footprint_initial_kg ?? undefined,
-      netCo2Benefit25yKg: out.net_co2_benefit_25y_kg ?? undefined,
-      treesEquivalent: out.trees_equivalent ?? undefined,
-      gasolineEquivalentLiters: out.gasoline_equivalent_liters ?? undefined,
-    },
-    step: 3 as AnalysisStep,
-  });
-},
+        const kwp = Number(out.kwp ?? 0);
+        const annualKwh = Math.round(Number(out.annual_kwh ?? 0));
+        const savingsBs = Math.round(Number(out.savings_bs_year ?? 0));
+        const estimatedCost = Math.round(Number(out.estimated_cost_bs ?? 0));
+        const roiYears = out.roi_years == null ? 0 : Number(out.roi_years);
+
+        set({
+          results: {
+            kwp,
+            annualKwh,
+            savingsBs,
+            roiYears,
+            estimatedCost,
+
+            co2Saved: Number((annualKwh * 0.00054).toFixed(2)),
+
+            tariffBsKwh: out.tariff_bs_kwh ?? undefined,
+            tariffValid: out.tariff_valid ?? undefined,
+            tariffNote: out.tariff_note ?? null,
+            vanBs: out.van_bs ?? undefined,
+            tirPct: out.tir_pct ?? null,
+            lcoeBsKwh: out.lcoe_bs_kwh ?? undefined,
+            hspAnnualUsed: out.hsp_annual_used ?? undefined,
+
+            equivalentYearsOfCurrentBill: out.equivalent_years_of_current_bill ?? undefined,
+            currentBillAnnualBs: out.current_bill_annual_bs ?? undefined,
+            gridCost25yBs: out.grid_cost_25y_bs ?? undefined,
+            solarCost25yBs: out.solar_cost_25y_bs ?? undefined,
+            netSavings25yBs: out.net_savings_25y_bs ?? undefined,
+
+            maxKwpByRoof: out.max_kwp_by_roof ?? undefined,
+            kwpNeededFor100pct: out.kwp_needed_for_100pct ?? undefined,
+            maxCoverageFractionByRoof: out.max_coverage_fraction_by_roof ?? undefined,
+            recommendedCoverageFraction: out.recommended_coverage_fraction ?? undefined,
+            guidanceNote: out.guidance_note ?? undefined,
+
+            roofLimitReached: out.roof_limit_reached ?? undefined,
+            requiredAreaM2: out.required_area_m2 ?? undefined,
+            usableAreaM2: out.usable_area_m2 ?? undefined,
+
+            co2AvoidedAnnualKg: out.co2_avoided_annual_kg ?? undefined,
+            co2Avoided25yKg: out.co2_avoided_25y_kg ?? undefined,
+            carbonFootprintInitialKg: out.carbon_footprint_initial_kg ?? undefined,
+            netCo2Benefit25yKg: out.net_co2_benefit_25y_kg ?? undefined,
+            treesEquivalent: out.trees_equivalent ?? undefined,
+            gasolineEquivalentLiters: out.gasoline_equivalent_liters ?? undefined,
+          },
+          step: 3 as AnalysisStep,
+        });
+
+        await get().calculateRecommendedScenarios();
+      },
 
       saveQuote: async (lead) => {
         const { selectedRoof, results, energyInput, coverageFraction, userCategory } = get();
@@ -1068,7 +1539,7 @@ calculateResults: async () => {
           const saved = { id: q.id as string, publicToken: q.public_token as string };
           set({
             lastQuote: saved,
-            lastLead: { name: fallbackName, phone: lead?.phone ?? null, city: lead?.city ?? null }
+            lastLead: { name: fallbackName, phone: lead?.phone ?? null, city: lead?.city ?? null },
           });
           return saved;
         }
@@ -1145,7 +1616,9 @@ calculateResults: async () => {
           }
         };
 
-        const roofSketch = selectedRoof?.polygon ? makeRoofSketchBase64(selectedRoof.polygon as any) : null;
+        const roofSketch =
+          get().roofBase64 ??
+          (selectedRoof?.polygon ? makeRoofSketchBase64(selectedRoof.polygon as any) : null);
 
         const payload = {
           lat: selectedRoof.lat,
@@ -1194,6 +1667,7 @@ calculateResults: async () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
+
         if (!res.ok) {
           const txt = await res.text().catch(() => '');
           throw new Error(`Error guardando cotización: ${res.status} ${txt}`);
@@ -1202,7 +1676,7 @@ calculateResults: async () => {
         const out = { id: saved.id as string, publicToken: saved.public_token as string };
         set({
           lastQuote: out,
-          lastLead: { name: lead?.name ?? null, phone: lead?.phone ?? null, city: lead?.city ?? null }
+          lastLead: { name: lead?.name ?? null, phone: lead?.phone ?? null, city: lead?.city ?? null },
         });
         return out;
       },
@@ -1212,9 +1686,18 @@ calculateResults: async () => {
         if (!apiUrl) throw new Error('Falta VITE_ROOF_API_URL');
 
         const q = get().lastQuote ?? (await get().saveQuote(lead));
+
+        // Enviar la imagen del techo directamente en el body del POST
+        // para garantizar que aparezca en el PDF sin depender de Storage
+        const roofBase64 = get().roofBase64 ?? null;
+
         const url = `${apiUrl}/quotes/${encodeURIComponent(q.id)}/pdf?token=${encodeURIComponent(q.publicToken)}`;
 
-        const r = await fetch(url);
+        const r = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ roof_image_base64: roofBase64 }),
+        });
         if (!r.ok) {
           const txt = await r.text().catch(() => '');
           throw new Error(`No se pudo descargar PDF: ${r.status} ${txt}`);
@@ -1247,21 +1730,21 @@ calculateResults: async () => {
               priceFrom: 0,
               currency: 'Bs',
               image: applicant.image || 'https://images.unsplash.com/photo-1581094794329-c8112a89af12?w=400&q=80',
-              services: applicant.services || ['Consultoría']
-            } as Installer
-          ]
+              services: applicant.services || ['Consultoría'],
+            } as Installer,
+          ],
         })),
 
       updateInstallerStatus: (id, status) =>
         set((state) => ({
           installers: state.installers.map((inst) =>
             inst.id === id ? { ...inst, status, verified: status === 'approved' } : inst
-          )
+          ),
         })),
 
       deleteInstaller: (id) =>
         set((state) => ({
-          installers: state.installers.filter((inst) => inst.id !== id)
+          installers: state.installers.filter((inst) => inst.id !== id),
         })),
 
       addLead: (leadData) => {
@@ -1269,33 +1752,32 @@ calculateResults: async () => {
           ...leadData,
           id: genId('lead'),
           timestamp: Date.now(),
-          status: 'pending'
+          status: 'pending',
         };
         set((state) => ({ leads: [newLead, ...state.leads] }));
       },
 
       updateLeadStatus: (id, status) =>
         set((state) => ({
-          leads: state.leads.map((l) => (l.id === id ? { ...l, status } : l))
+          leads: state.leads.map((l) => (l.id === id ? { ...l, status } : l)),
         })),
 
       addProduct: (productData) =>
         set((state) => ({
-          products: [...state.products, { ...productData, id: genId('p') } as Product]
+          products: [...state.products, { ...productData, id: genId('p') } as Product],
         })),
 
       deleteProduct: (id) =>
         set((state) => ({
-          products: state.products.filter((p) => p.id !== id)
+          products: state.products.filter((p) => p.id !== id),
         })),
 
       updateProfile: async (updates) => {
         const payload = {
           p_company_name: updates.name ?? null,
-          // @ts-expect-error compat local
           p_representative_name: (updates as any).representative_name ?? null,
           p_city: updates.location ?? null,
-          p_description: updates.description ?? null
+          p_description: updates.description ?? null,
         };
 
         const { error } = await supabase.rpc('update_installer_profile', payload);
@@ -1311,27 +1793,29 @@ calculateResults: async () => {
           results: null,
           energyInput: { billBs: 0, consumptionKwh: 0 },
           coverageFraction: 1.0,
+          recommendedScenarios: [],
           userCategory: 'residential',
           lastQuote: null,
           lastLead: null,
-        })
+        }),
     }),
     {
       name: 'solar-storage-bolivia-v3',
       partialize: (state) => ({
-        stats: state.stats,
-        cart: state.cart,
-        user: state.user,
-        isLoggedIn: state.isLoggedIn,
-        step: state.step,
-        selectedRoof: state.selectedRoof,
-        energyInput: state.energyInput,
-        results: state.results,
-        coverageFraction: state.coverageFraction,
-        userCategory: state.userCategory,
-        lastQuote: state.lastQuote,
-        lastLead: state.lastLead,
-      })
+      stats: state.stats,
+      cart: state.cart,
+      user: state.user,
+      isLoggedIn: state.isLoggedIn,
+      step: state.step,
+      selectedRoof: state.selectedRoof,
+      energyInput: state.energyInput,
+      results: state.results,
+      coverageFraction: state.coverageFraction,
+      recommendedScenarios: state.recommendedScenarios,
+      userCategory: state.userCategory,
+      lastQuote: state.lastQuote,
+      lastLead: state.lastLead,
+    }),
     }
   )
 );

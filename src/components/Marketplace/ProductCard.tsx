@@ -64,9 +64,15 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
             <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">{product.category}</span>
           </div>
           
-          <h3 className="text-xl font-black text-slate-900 dark:text-white tracking-tighter leading-tight mb-4 group-hover:text-amber-500 transition-colors duration-300">
+          <h3 className="text-xl font-black text-slate-900 dark:text-white tracking-tighter leading-tight mb-2 group-hover:text-amber-500 transition-colors duration-300">
             {product.name}
           </h3>
+
+          {(product as any).installer_company_name && (
+            <div className="mb-4 text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">
+              Vendido por {(product as any).installer_company_name}
+            </div>
+          )}
 
           {/* Key Specs */}
           <div className="grid grid-cols-1 gap-2">

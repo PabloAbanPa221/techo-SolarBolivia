@@ -160,27 +160,68 @@ def calcular_van(ct: float, flujo_anual: float, r: float = R, n: int = N) -> flo
 
 
 def tir_por_newton(cashflows: list[float], guess: float = 0.1) -> Optional[float]:
+    """
+    Calcula la TIR por Newton-Raphson de forma robusta.
+    Si no converge o encuentra valores numéricamente inestables, devuelve None
+    en lugar de romper todo el endpoint.
+    """
+
     def npv(rate: float) -> float:
-        return sum(cf / ((1 + rate) ** t) for t, cf in enumerate(cashflows))
+        total = 0.0
+        for t, cf in enumerate(cashflows):
+            try:
+                denom = (1 + rate) ** t
+                if denom == 0:
+                    return float("inf")
+                total += cf / denom
+            except OverflowError:
+                return float("inf")
+            except ZeroDivisionError:
+                return float("inf")
+        return total
 
     def dnpv(rate: float) -> float:
-        s = 0.0
+        total = 0.0
         for t, cf in enumerate(cashflows):
             if t == 0:
                 continue
-            s += -t * cf / ((1 + rate) ** (t + 1))
-        return s
+            try:
+                denom = (1 + rate) ** (t + 1)
+                if denom == 0:
+                    return float("inf")
+                total += -t * cf / denom
+            except OverflowError:
+                return float("inf")
+            except ZeroDivisionError:
+                return float("inf")
+        return total
 
     rate = guess
-    for _ in range(200):
+
+    for _ in range(100):
+        # Evita tasas absurdas o cercanas a -1 que rompen la fórmula
+        if rate <= -0.9999 or rate > 10:
+            return None
+
         f = npv(rate)
         df = dnpv(rate)
-        if df == 0:
+
+        if not isinstance(f, float) or not isinstance(df, float):
             return None
-        new = rate - f / df
-        if abs(new - rate) < 1e-9:
-            return new
-        rate = new
+        if f == float("inf") or df == float("inf"):
+            return None
+        if abs(df) < 1e-12:
+            return None
+
+        new_rate = rate - (f / df)
+
+        if not isinstance(new_rate, float):
+            return None
+        if abs(new_rate - rate) < 1e-7:
+            return new_rate
+
+        rate = new_rate
+
     return None
 
 
@@ -328,15 +369,15 @@ def _safe_tariff_from_bill_and_consumption(
 
 
 def compute_basic_report(
-    *,
     area_m2: float,
     bill_bs_month: float,
     consumption_kwh_month: float,
     hsp_annual: float,
     category: str,
-    coverage_fraction: float,
-    tier: str = "standard",  # compatibilidad, ya no afecta el cálculo real
+    coverage_fraction: float = 1.0,
+    tier: str = "standard",
     pricing: Optional[dict[str, Any]] = None,
+    unit_cost_bs_per_kwp: Optional[float] = None,
 ) -> dict:
     """Calcula el informe básico usando monto mensual + consumo mensual real."""
 
@@ -403,7 +444,19 @@ def compute_basic_report(
             f"Tu techo permite hasta aproximadamente {round(max_cov_roof_capped * 100)}%."
         )
 
-    cu = _unit_cost_bs_per_kwp(p_final, category_norm, pricing)
+    # Inversión
+    # Prioridad:
+    # 1) costo unitario explícito
+    # 2) pricing legacy
+    # 3) fallback fijo
+    if unit_cost_bs_per_kwp is not None and unit_cost_bs_per_kwp > 0:
+        cu = float(unit_cost_bs_per_kwp)
+    else:
+        if pricing is not None:
+            cu = _unit_cost_bs_per_kwp(p_final, category_norm, pricing)
+        else:
+            cu = 8500.0
+
     ct = cu * p_final
 
     eg = energia_mensual_generada(p_final, hsp_annual, ETA)

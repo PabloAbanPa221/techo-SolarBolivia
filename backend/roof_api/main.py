@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Any, Literal, Optional, List
 from urllib import error as urlerror
 from urllib import request as urlrequest
 
@@ -12,6 +12,10 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from pyproj import Geod
+from shapely.geometry import Polygon
+
+
 
 from .engine import detect_polygon
 from .onnx_engine import detect_polygon_onnx
@@ -20,12 +24,14 @@ from .dataset_exporter import router as dataset_router
 from .feedback_api import router as feedback_router
 from .nasa_power import get_hsp_annual_from_nasa_power
 
+
 from .supabase_quotes import (
     SimpleRateLimiter,
     fetch_quote_bundle_by_token,
     insert_quote_and_results,
     load_supabase_config,
     fetch_pv_pricing,
+    fetch_avg_installed_kwp_price,
     compute_admin_stats,
     admin_list_pv_pricing_rows,
     admin_update_pv_pricing_row,
@@ -90,7 +96,21 @@ class DetectionConfigPatchIn(BaseModel):
     use_open_buildings_fallback: bool
     open_buildings_min_confidence: float = Field(..., ge=0.0, le=1.0)
     
-    
+
+class ManualRoofIn(BaseModel):
+    polygon: List[List[float]] = Field(
+        ...,
+        description="Lista de puntos [lat, lng] del polígono manual"
+    )
+
+
+class ManualRoofOut(BaseModel):
+    area_m2: float
+    centroid_lat: float
+    centroid_lng: float
+    polygon_geojson: dict[str, Any]
+
+   
 class PvBasicIn(BaseModel):
     area_m2: float = Field(..., gt=0, description="Área útil de techo (m²)")
     bill_bs_month: float = Field(..., gt=0, description="Monto mensual pagado en Bs")
@@ -233,6 +253,19 @@ class PvPricingPatchIn(BaseModel):
 
 app = FastAPI(title="TechoSolar Roof API", version="0.1.0")
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 app.include_router(dataset_router)
 app.include_router(feedback_router)
 
@@ -249,14 +282,6 @@ ALLOWED_ORIGINS = [
 extra = os.getenv("CORS_ORIGINS")
 if extra:
     ALLOWED_ORIGINS.extend([o.strip() for o in extra.split(",") if o.strip()])
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 
 # =====================
@@ -430,6 +455,53 @@ def roof_detect_onnx(payload: DetectRoofIn):
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {e}")
+    
+    
+@app.post("/roof/manual-area", response_model=ManualRoofOut)
+def roof_manual_area(payload: ManualRoofIn):
+    """
+    Calcula el área en m² de un polígono dibujado manualmente en el mapa.
+    El frontend envía puntos en formato [lat, lng].
+    """
+
+    if len(payload.polygon) < 3:
+        raise HTTPException(status_code=400, detail="El polígono debe tener al menos 3 puntos")
+
+    # Convertir a (lng, lat) para GeoJSON / shapely / geodesia
+    coords_lnglat = [(float(p[1]), float(p[0])) for p in payload.polygon]
+
+    # Cerrar polígono si no viene cerrado
+    if coords_lnglat[0] != coords_lnglat[-1]:
+        coords_lnglat.append(coords_lnglat[0])
+
+    try:
+        # Área geodésica real sobre WGS84
+        geod = Geod(ellps="WGS84")
+        area, _ = geod.polygon_area_perimeter(
+            [c[0] for c in coords_lnglat],
+            [c[1] for c in coords_lnglat],
+        )
+        area_m2 = abs(area)
+
+        # Centroide geométrico
+        poly = Polygon(coords_lnglat)
+        centroid = poly.centroid
+
+        geojson = {
+            "type": "Polygon",
+            "coordinates": [[list(c) for c in coords_lnglat]],
+        }
+
+        return ManualRoofOut(
+            area_m2=round(area_m2, 2),
+            centroid_lat=round(float(centroid.y), 8),
+            centroid_lng=round(float(centroid.x), 8),
+            polygon_geojson=geojson,
+        )
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"No se pudo calcular el área manual: {e}")   
+
 
 # =====================
 # PV basic
@@ -437,21 +509,47 @@ def roof_detect_onnx(payload: DetectRoofIn):
 
 @app.post("/pv/basic", response_model=PvBasicOut)
 def pv_basic(payload: PvBasicIn):
-    """Cálculo básico + irradiancia NASA POWER."""
+    """Cálculo básico + irradiancia NASA POWER + precio promedio real de instaladores."""
+
     cfg = load_supabase_config()
-    pricing = fetch_pv_pricing(cfg) if cfg else None
+
+    # -------------------------------------------------
+    # Resolver costo por kWp
+    # Prioridad:
+    # 1) unit_cost_bs_per_kwp explícito
+    # 2) promedio real de instaladores aprobados
+    # 3) tabla pv_pricing como fallback legacy
+    # 4) valor fijo de emergencia
+    # -------------------------------------------------
+    resolved_unit_cost_bs_per_kwp: float | None = None
 
     if payload.unit_cost_bs_per_kwp is not None:
-        tier_key = payload.tier or "standard"
-        pricing = pricing or {"tiers": {}, "multipliers": {}}
-        pricing.setdefault("tiers", {}).setdefault(tier_key, {})
-        for band in ["lt10", "lt50", "lt500", "gte500"]:
-            pricing["tiers"][tier_key][band] = float(payload.unit_cost_bs_per_kwp)
+        resolved_unit_cost_bs_per_kwp = float(payload.unit_cost_bs_per_kwp)
+    else:
+        avg_kwp_price = None
+        if cfg:
+            try:
+                avg_kwp_price = fetch_avg_installed_kwp_price(cfg)
+            except Exception:
+                avg_kwp_price = None
 
+        if avg_kwp_price is not None and avg_kwp_price > 0:
+            resolved_unit_cost_bs_per_kwp = float(avg_kwp_price)
+
+    pricing = None
+    if resolved_unit_cost_bs_per_kwp is None and cfg:
+        pricing = fetch_pv_pricing(cfg)
+
+    if resolved_unit_cost_bs_per_kwp is None and pricing is None:
+        resolved_unit_cost_bs_per_kwp = 8500.0
+
+    # -------------------------------------------------
+    # Resolver HSP
     # Prioridad:
     # 1) hsp_annual explícito
     # 2) NASA POWER con lat/lng
     # 3) fallback histórico fijo
+    # -------------------------------------------------
     resolved_hsp_annual = payload.hsp_annual
 
     if resolved_hsp_annual is None:
@@ -475,8 +573,9 @@ def pv_basic(payload: PvBasicIn):
         hsp_annual=float(resolved_hsp_annual),
         category=payload.category,
         coverage_fraction=payload.coverage_fraction,
-        tier="standard",  # compat temporal; la lógica real ya no depende del usuario
+        tier="standard",  # se mantiene solo por compatibilidad interna
         pricing=pricing,
+        unit_cost_bs_per_kwp=resolved_unit_cost_bs_per_kwp,
     )
     return out
 
@@ -559,9 +658,18 @@ def create_guest_quote(payload: QuoteGuestIn, request: Request):
     return QuoteSavedOut(id=quote["id"], public_token=quote["public_token"])
 
 
-@app.get("/quotes/{quote_id}/pdf")
-def download_quote_pdf(quote_id: str, token: str):
-    """Download the quote PDF using the public token."""
+class QuotePdfIn(BaseModel):
+    """Body opcional para el endpoint de descarga de PDF."""
+    roof_image_base64: Optional[str] = None
+
+
+@app.post("/quotes/{quote_id}/pdf")
+async def download_quote_pdf(quote_id: str, token: str, payload: QuotePdfIn):
+    """Download the quote PDF using the public token.
+    
+    El frontend puede enviar `roof_image_base64` en el body para garantizar
+    que la imagen del techo aparezca en el PDF sin depender de Supabase Storage.
+    """
     cfg = load_supabase_config()
     if not cfg:
         raise HTTPException(
@@ -569,7 +677,12 @@ def download_quote_pdf(quote_id: str, token: str):
             detail="Faltan SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY en el backend para generar el PDF.",
         )
 
-    bundle = fetch_quote_bundle_by_token(cfg=cfg, quote_id=quote_id, token=token)
+    bundle = fetch_quote_bundle_by_token(
+        cfg=cfg,
+        quote_id=quote_id,
+        token=token,
+        roof_image_base64=payload.roof_image_base64,
+    )
     if not bundle:
         raise HTTPException(status_code=404, detail="Cotización no encontrada o token inválido")
 

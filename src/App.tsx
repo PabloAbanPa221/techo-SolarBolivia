@@ -2,6 +2,7 @@
 import React, { useEffect } from 'react';
 import { HashRouter, Routes, Route, useLocation, Navigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
+import 'leaflet-draw/dist/leaflet.draw.css';
 
 import Navbar from './components/Navbar';
 import LandingPage from './pages/LandingPage';

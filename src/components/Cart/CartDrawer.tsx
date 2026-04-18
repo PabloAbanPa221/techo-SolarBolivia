@@ -15,7 +15,18 @@ interface CartDrawerProps {
 }
 
 const CartDrawer: React.FC<CartDrawerProps> = ({ onClose }) => {
-  const { cart, removeFromCart, updateCartQuantity, getCartTotal, clearCart, processOrder, user, installers } = useSolarStore();
+  const {
+  cart,
+  removeFromCart,
+  updateCartQuantity,
+  getCartTotal,
+  clearCart,
+  submitMarketplaceOrder,
+  user,
+  installers,
+  processOrder,
+    } = useSolarStore();
+
   const [step, setStep] = useState<'list' | 'checkout' | 'success'>('list');
   const [isLocating, setIsLocating] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -24,6 +35,9 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ onClose }) => {
     phone: '',
     location: ''
   });
+  const [notes, setNotes] = useState('');
+  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
+  const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
 
   const handleLocate = () => {
     setIsLocating(true);
@@ -43,13 +57,28 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ onClose }) => {
     }
   };
 
-  const handleSubmitOrder = () => {
-    setIsSubmitting(true);
-    setTimeout(() => {
-      processOrder(deliveryData);
-      setIsSubmitting(false);
+  const handleSubmitOrder = async () => {
+    try {
+      setIsSubmittingOrder(true);
+      setSubmitSuccess(null);
+
+      const result = await submitMarketplaceOrder({
+        name: deliveryData.name,
+        phone: deliveryData.phone,
+        location: deliveryData.location,
+        notes,
+      });
+
+      setSubmitSuccess(
+        `Solicitud enviada correctamente. Se registraron ${result.totalItems} producto(s). Los instaladores se pondrán en contacto contigo para confirmar stock, pago y entrega.`
+      );
+
       setStep('success');
-    }, 2000);
+    } catch (e: any) {
+      alert(e?.message || 'No se pudo enviar la solicitud.');
+    } finally {
+      setIsSubmittingOrder(false);
+    }
   };
 
   const groupedByInstaller = cart.reduce((acc, item) => {
@@ -61,7 +90,7 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ onClose }) => {
   const uniqueInstallersCount = Object.keys(groupedByInstaller).length;
 
   return (
-    <div className="fixed inset-0 z-[2100] flex justify-end">
+    <div className="fixed inset-0 z-[4100] flex justify-end">
       {/* Overlay with blur and darkening */}
       <motion.div 
         initial={{ opacity: 0 }}
@@ -77,7 +106,7 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ onClose }) => {
         animate={{ x: 0 }}
         exit={{ x: '100%' }}
         transition={{ type: 'spring', damping: 32, stiffness: 200 }}
-        className="relative w-full max-w-4xl h-full bg-white dark:bg-slate-900 shadow-[0_0_120px_rgba(0,0,0,0.6)] flex flex-col md:flex-row overflow-hidden border-l border-white/5"
+        className="relative w-full md:w-[92vw] max-w-[1500px] h-full bg-white dark:bg-slate-900 shadow-[0_0_120px_rgba(0,0,0,0.6)] flex flex-col md:flex-row overflow-hidden border-l border-white/5"
       >
         <div className="flex-1 flex flex-col h-full overflow-hidden">
           {/* Header */}
@@ -105,6 +134,7 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ onClose }) => {
             <AnimatePresence mode="wait">
               {step === 'list' && (
                 <motion.div key="list" initial={{ opacity: 0, x: -30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 30 }} className="space-y-12">
+                  
                   {cart.length === 0 ? (
                     <div className="h-full flex flex-col items-center justify-center text-center space-y-10 py-32">
                       <div className="w-40 h-40 bg-slate-50 dark:bg-slate-800/50 rounded-[4rem] flex items-center justify-center text-slate-300 relative">
@@ -166,6 +196,7 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ onClose }) => {
                     <Input icon={<User className="w-5 h-5" />} label="Nombre completo" value={deliveryData.name} onChange={v => setDeliveryData({...deliveryData, name: v})} placeholder="Tu nombre" />
                     <Input icon={<Phone className="w-5 h-5" />} label="WhatsApp" value={deliveryData.phone} onChange={v => setDeliveryData({...deliveryData, phone: v})} placeholder="+591 7XXXXXXX" />
                   </div>
+
                   <div className="space-y-3">
                     <label className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400 ml-4">Dirección o Referencia</label>
                     <div className="relative group">
@@ -176,6 +207,18 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ onClose }) => {
                       </button>
                     </div>
                   </div>
+                  <div className="space-y-2 mt-6">
+                    <label className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400">
+                      Nota para el instalador
+                    </label>
+                    <textarea
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder="Ej. prefiero contacto por WhatsApp, necesito entrega en Tarija, deseo instalación incluida, etc."
+                      className="w-full min-h-[110px] rounded-[2rem] border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-5 py-4 outline-none resize-none"
+                    />
+                  </div>
+
                 </motion.div>
               )}
 
@@ -191,33 +234,84 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ onClose }) => {
           </div>
 
           {/* Footer Navigation */}
+
           {cart.length > 0 && step !== 'success' && (
             <div className="p-8 md:p-12 border-t border-slate-100 dark:border-white/5 bg-slate-50/50 dark:bg-slate-950/40 backdrop-blur-xl shrink-0">
               <div className="flex items-center justify-between mb-10">
                 <div className="space-y-1">
-                  <span className="text-[11px] font-black text-amber-500 uppercase tracking-[0.4em] block">Presupuesto Estimado</span>
+                  <span className="text-[11px] font-black text-amber-500 uppercase tracking-[0.4em] block">
+                    Presupuesto estimado
+                  </span>
                   <div className="flex items-baseline gap-3">
                     <span className="text-2xl font-black text-slate-300">Bs</span>
-                    <span className="text-6xl font-black text-slate-900 dark:text-white tracking-tighter">{getCartTotal().toLocaleString()}</span>
+                    <span className="text-6xl font-black text-slate-900 dark:text-white tracking-tighter">
+                      {getCartTotal().toLocaleString()}
+                    </span>
                   </div>
                 </div>
+
                 {step === 'checkout' && (
-                   <button onClick={() => setStep('list')} className="p-6 rounded-[2rem] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl hover:scale-110 active:scale-90 transition-all">
-                     <ArrowLeft className="w-8 h-8" />
-                   </button>
+                  <button
+                    onClick={() => setStep('list')}
+                    className="p-6 rounded-[2rem] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl hover:scale-110 active:scale-90 transition-all"
+                  >
+                    <ArrowLeft className="w-8 h-8" />
+                  </button>
                 )}
               </div>
-              <motion.button 
+
+              {step === 'checkout' && (
+                <div className="mb-6">
+                  <label className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400 block mb-2">
+                    Nota para el instalador
+                  </label>
+                  <textarea
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Ej. prefiero contacto por WhatsApp, necesito instalación incluida, entrega en Tarija, etc."
+                    className="w-full min-h-[110px] rounded-[2rem] border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-5 py-4 outline-none resize-none"
+                  />
+                </div>
+              )}
+
+              <motion.button
                 whileHover={{ scale: 1.01 }}
                 whileTap={{ scale: 0.99 }}
                 onClick={step === 'list' ? () => setStep('checkout') : handleSubmitOrder}
-                disabled={isSubmitting || (step === 'checkout' && (!deliveryData.phone || !deliveryData.location))}
+                disabled={
+                  isSubmittingOrder ||
+                  (step === 'checkout' &&
+                    (!deliveryData.name || !deliveryData.phone || !deliveryData.location))
+                }
                 className="w-full py-8 rounded-[2.5rem] font-black text-2xl flex items-center justify-center gap-5 shadow-2xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:shadow-amber-500/10 transition-all disabled:opacity-50"
               >
-                {isSubmitting ? <Loader2 className="w-8 h-8 animate-spin" /> : step === 'list' ? <>Siguiente paso <ArrowRight className="w-8 h-8" /></> : <>Enviar a {uniqueInstallersCount} Socios <Send className="w-7 h-7" /></>}
+                {isSubmittingOrder ? (
+                  <Loader2 className="w-8 h-8 animate-spin" />
+                ) : step === 'list' ? (
+                  <>
+                    Siguiente paso <ArrowRight className="w-8 h-8" />
+                  </>
+                ) : (
+                  <>
+                    Solicitar a {uniqueInstallersCount} instalador{uniqueInstallersCount === 1 ? '' : 'es'}{' '}
+                    <Send className="w-7 h-7" />
+                  </>
+                )}
               </motion.button>
+
+              {submitSuccess && (
+                <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">
+                  {submitSuccess}
+                </div>
+              )}
+
               {step === 'list' && (
-                <button onClick={clearCart} className="w-full text-center text-[10px] font-black uppercase tracking-[0.5em] text-slate-400 hover:text-red-500 transition-colors mt-8">Vaciar mi selección solar</button>
+                <button
+                  onClick={clearCart}
+                  className="w-full text-center text-[10px] font-black uppercase tracking-[0.5em] text-slate-400 hover:text-red-500 transition-colors mt-8"
+                >
+                  Vaciar mi selección solar
+                </button>
               )}
             </div>
           )}

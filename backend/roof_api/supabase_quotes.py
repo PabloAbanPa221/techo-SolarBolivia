@@ -86,8 +86,13 @@ def insert_quote_and_results(cfg: dict, quote_row: dict, results_row: dict) -> d
     base = cfg["url"]
 
     quote_row = dict(quote_row)
+
     # Optional: roof sketch/snapshot as base64 (frontend).
-    roof_sketch_b64 = quote_row.pop("roof_sketch_base64", None) or quote_row.pop("roof_snapshot_base64", None)
+    roof_sketch_b64 = (
+    quote_row.get("roof_sketch_base64")
+    or quote_row.get("roof_snapshot_base64")
+    )
+
     quote_row["public_token"] = quote_row.get("public_token") or _rand_token()
 
     r1 = requests.post(f"{base}/rest/v1/quotes", headers=_headers(cfg), json=quote_row, timeout=20)
@@ -104,9 +109,8 @@ def insert_quote_and_results(cfg: dict, quote_row: dict, results_row: dict) -> d
         try:
             png_bytes = decode_base64_data_url(roof_sketch_b64)
             upload_quote_roof_image(cfg, quote_id, png_bytes)
-        except Exception:
-            # ignore upload errors (bucket not configured)
-            pass
+        except Exception as e:
+            print(f"[insert_quote_and_results] roof image upload failed for quote {quote_id}: {e}")
 
     results_row = dict(results_row)
     results_row["quote_id"] = quote_id
@@ -122,12 +126,22 @@ def insert_quote_and_results(cfg: dict, quote_row: dict, results_row: dict) -> d
     return {"quote": quote, "results": results}
 
 
-def fetch_quote_bundle_by_token(cfg: dict, quote_id: str, token: str) -> Optional[dict]:
+def fetch_quote_bundle_by_token(
+    cfg: dict,
+    quote_id: str,
+    token: str,
+    roof_image_base64: Optional[str] = None,
+) -> Optional[dict]:
     """Fetch quote+results validating public_token (guest PDF download)."""
     base = cfg["url"]
     h = dict(_headers(cfg))
 
-    params = {"select": "*", "id": f"eq.{quote_id}", "public_token": f"eq.{token}", "limit": 1}
+    params = {
+        "select": "*",
+        "id": f"eq.{quote_id}",
+        "public_token": f"eq.{token}",
+        "limit": 1,
+    }
     r1 = requests.get(f"{base}/rest/v1/quotes", headers=h, params=params, timeout=20)
     if r1.status_code >= 300:
         raise RuntimeError(f"Supabase fetch quotes failed: {r1.status_code} {r1.text}")
@@ -137,6 +151,16 @@ def fetch_quote_bundle_by_token(cfg: dict, quote_id: str, token: str) -> Optiona
         return None
     quote = arr[0]
 
+    # Normalizar ciudad para el PDF
+    quote["lead_city"] = (
+        quote.get("lead_city")
+        or quote.get("city")
+        or quote.get("location")
+        or quote.get("lead_location")
+        or quote.get("delivery_location")
+        or "–"
+    )
+
     params2 = {"select": "*", "quote_id": f"eq.{quote_id}", "limit": 1}
     r2 = requests.get(f"{base}/rest/v1/quote_results", headers=h, params=params2, timeout=20)
     if r2.status_code >= 300:
@@ -145,14 +169,40 @@ def fetch_quote_bundle_by_token(cfg: dict, quote_id: str, token: str) -> Optiona
     arr2 = r2.json()
     results = arr2[0] if arr2 else None
 
-    # Try to fetch an optional roof snapshot/sketch from Storage.
     roof_png = None
-    try:
-        roof_png = download_quote_roof_image(cfg, quote_id)
-    except Exception:
-        roof_png = None
 
-    return {"quote": quote, "results": results, "roof_png": roof_png}
+    # 0) Imagen enviada directamente por el frontend — la más confiable
+    if roof_image_base64:
+        try:
+            roof_png = decode_base64_data_url(roof_image_base64)
+            print(f"[fetch_quote_bundle_by_token] roof_png desde frontend OK ({len(roof_png)} bytes)")
+        except Exception as e:
+            print(f"[fetch_quote_bundle_by_token] roof_image_base64 decode failed: {e}")
+
+    # 1) Fallback: intentar desde Storage
+    if roof_png is None:
+        try:
+            roof_png = download_quote_roof_image(cfg, quote_id)
+        except Exception as e:
+            print(f"[fetch_quote_bundle_by_token] storage roof download failed for {quote_id}: {e}")
+            roof_png = None
+
+    # 2) Fallback: columnas base64 guardadas en la fila de la DB
+    if roof_png is None:
+        roof_png = _extract_roof_png_from_quote(quote)
+
+    # 3) Log para depurar si sigue vacío
+    if roof_png is None:
+        print(
+            "[fetch_quote_bundle_by_token] roof_png is None. Available quote keys:",
+            list(quote.keys())
+        )
+
+    return {
+        "quote": quote,
+        "results": results,
+        "roof_png": roof_png,
+    }
 
 
 # =====================
@@ -191,16 +241,42 @@ def upload_quote_roof_image(cfg: dict, quote_id: str, png_bytes: bytes) -> None:
 
 
 def download_quote_roof_image(cfg: dict, quote_id: str) -> Optional[bytes]:
-    """Download the roof image if it exists (returns None if missing)."""
-    base = cfg["url"]
-    obj_path = f"quote-assets/{quote_id}/roof.png"
-    url = f"{base}/storage/v1/object/{obj_path}"
-    r = requests.get(url, headers=_storage_headers(cfg), timeout=20)
-    if r.status_code == 404:
-        return None
-    if r.status_code >= 300:
-        raise RuntimeError(f"Supabase storage download failed: {r.status_code} {r.text}")
-    return r.content
+    """
+    Descarga la imagen del techo si existe.
+    Intenta varias rutas de Storage porque según bucket/policies puede variar.
+    """
+    base = cfg["url"].rstrip("/")
+
+    candidate_urls = [
+        f"{base}/storage/v1/object/quote-assets/{quote_id}/roof.png",
+        f"{base}/storage/v1/object/authenticated/quote-assets/{quote_id}/roof.png",
+        f"{base}/storage/v1/object/sign/quote-assets/{quote_id}/roof.png",
+    ]
+
+    last_error = None
+
+    for url in candidate_urls:
+        try:
+            r = requests.get(url, headers=_storage_headers(cfg), timeout=20)
+
+            if r.status_code == 404:
+                continue
+
+            if r.status_code >= 300:
+                last_error = f"{r.status_code} {r.text}"
+                continue
+
+            content_type = (r.headers.get("Content-Type") or "").lower()
+            if "image" in content_type or r.content:
+                return r.content
+        except Exception as e:
+            last_error = str(e)
+            continue
+
+    if last_error:
+        print(f"[download_quote_roof_image] quote_id={quote_id} failed: {last_error}")
+
+    return None
 
 
 def decode_base64_data_url(data_url: str) -> bytes:
@@ -214,6 +290,27 @@ def decode_base64_data_url(data_url: str) -> bytes:
         except Exception:
             raise ValueError("invalid data url")
     return base64.b64decode(s)
+
+def _extract_roof_png_from_quote(quote: dict) -> Optional[bytes]:
+    """
+    Intenta obtener la imagen del techo desde varios campos posibles guardados en la quote.
+    """
+    candidate_keys = [
+        "roof_sketch_base64",
+        "roof_snapshot_base64",
+        "roof_image_base64",
+        "roof_png_base64",
+    ]
+
+    for key in candidate_keys:
+        raw = quote.get(key)
+        if raw:
+            try:
+                return decode_base64_data_url(raw)
+            except Exception:
+                continue
+
+    return None
 
 
 # =====================
@@ -468,6 +565,42 @@ def get_detection_config(cfg: dict) -> dict:
         "open_buildings_max_distance_m": 35.0,
     }
 
+def fetch_avg_installed_kwp_price(cfg: dict, city: str | None = None) -> float | None:
+    base = cfg["url"]
+
+    params = {
+        "select": "installed_kwp_price_bs",
+        "status": "eq.approved",
+        "installed_kwp_price_bs": "not.is.null",
+    }
+
+    if city:
+        params["city"] = f"eq.{city}"
+
+    r = requests.get(
+        f"{base}/rest/v1/installers",
+        headers=_headers(cfg),
+        params=params,
+        timeout=20,
+    )
+
+    if r.status_code >= 300:
+        return None
+
+    rows = r.json() or []
+    vals = []
+    for row in rows:
+        try:
+            v = float(row.get("installed_kwp_price_bs") or 0)
+            if v > 0:
+                vals.append(v)
+        except Exception:
+            continue
+
+    if not vals:
+        return None
+
+    return sum(vals) / len(vals)
 
 def update_detection_config(cfg: dict, patch: dict) -> dict:
     url, service_role_key = _cfg_parts(cfg)

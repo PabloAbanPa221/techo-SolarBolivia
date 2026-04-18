@@ -1,3 +1,5 @@
+export type PvCategory = 'residential' | 'commercial' | 'industrial';
+
 export type PvBasicRequest = {
   area_m2: number;
   bill_bs_month: number;
@@ -7,8 +9,9 @@ export type PvBasicRequest = {
   lng?: number;
 
   hsp_annual?: number;
-  category?: string;
+  category?: PvCategory;
   coverage_fraction?: number;
+  unit_cost_bs_per_kwp?: number;
 };
 
 export type PvBasicResponse = {
@@ -57,7 +60,9 @@ export type PvBasicResponse = {
 const API_URL = import.meta.env.VITE_ROOF_API_URL as string;
 
 export async function pvBasic(req: PvBasicRequest): Promise<PvBasicResponse> {
-  if (!API_URL) throw new Error('Falta VITE_ROOF_API_URL en .env.local');
+  if (!API_URL) {
+    throw new Error('Falta VITE_ROOF_API_URL en .env.local');
+  }
 
   const res = await fetch(`${API_URL}/pv/basic`, {
     method: 'POST',
@@ -70,5 +75,5 @@ export async function pvBasic(req: PvBasicRequest): Promise<PvBasicResponse> {
     throw new Error(`PV API error: ${res.status} ${txt}`);
   }
 
-  return await res.json();
+  return (await res.json()) as PvBasicResponse;
 }

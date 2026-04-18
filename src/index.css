@@ -21,3 +21,31 @@ body,
   width: 100%;
   height: 100%;
 }
+
+
+.landing-grid {
+  background-image:
+    linear-gradient(rgba(255,255,255,0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.05) 1px, transparent 1px);
+  background-size: 42px 42px;
+  mask-image: radial-gradient(circle at center, black 45%, transparent 100%);
+  -webkit-mask-image: radial-gradient(circle at center, black 45%, transparent 100%);
+}
+
+.landing-premium {
+  background:
+    radial-gradient(circle at top, rgba(251, 191, 36, 0.06), transparent 22%),
+    linear-gradient(180deg, #020617 0%, #030712 42%, #020617 100%);
+}
+
+.landing-premium * {
+  backface-visibility: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-premium * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

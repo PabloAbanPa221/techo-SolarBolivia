@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '../lib/supabaseClient';
+import FeedbackTrainingPanel from '../components/Admin/FeedbackTrainingPanel';
 
 import {
   BarChart3,
@@ -43,7 +44,8 @@ type TabKey =
   | 'products'
   | 'documents'
   | 'pricing'
-  | 'roofFallback';
+  | 'roofFallback'
+  | 'trainingFeedback';
 
 type RealStats = {
   totalSimulations: number;
@@ -381,19 +383,24 @@ const loadRoofFallbackConfig = async () => {
           </div>
 
           <div className="flex flex-wrap bg-slate-200/50 dark:bg-slate-900/50 p-1 rounded-2xl border border-slate-200 dark:border-slate-800">
-            <TabButton active={activeTab === 'stats'} onClick={() => setActiveTab('stats')} icon={<BarChart3 className="w-4 h-4" />} label="Analíticas" />
-            <TabButton active={activeTab === 'applicants'} onClick={() => setActiveTab('applicants')} icon={<Users className="w-4 h-4" />} label={`Postulantes (${applicants.length})`} />
-            <TabButton active={activeTab === 'installers'} onClick={() => setActiveTab('installers')} icon={<Building2 className="w-4 h-4" />} label={`Instaladores (${activeInstallers.length})`} />
-            <TabButton active={activeTab === 'products'} onClick={() => setActiveTab('products')} icon={<Package className="w-4 h-4" />} label={`Productos (${products.length})`} />
-            <TabButton active={activeTab === 'pricing'} onClick={() => setActiveTab('pricing')} icon={<BadgeDollarSign className="w-4 h-4" />} label="Precios kWp" />
-            <TabButton active={activeTab === 'documents'} onClick={() => setActiveTab('documents')} icon={<FileText className="w-4 h-4" />} label="Documentos" />
-            <TabButton
-              active={activeTab === 'roofFallback'}
-              onClick={() => setActiveTab('roofFallback')}
-              icon={<Globe className="w-4 h-4" />}
-              label="Fallback techos"
-            />
-          </div>
+          <TabButton active={activeTab === 'stats'} onClick={() => setActiveTab('stats')} icon={<BarChart3 className="w-4 h-4" />} label="Analíticas" />
+          <TabButton active={activeTab === 'applicants'} onClick={() => setActiveTab('applicants')} icon={<Users className="w-4 h-4" />} label={`Postulantes (${applicants.length})`} />
+          <TabButton active={activeTab === 'installers'} onClick={() => setActiveTab('installers')} icon={<Building2 className="w-4 h-4" />} label={`Instaladores (${activeInstallers.length})`} />
+          <TabButton active={activeTab === 'products'} onClick={() => setActiveTab('products')} icon={<Package className="w-4 h-4" />} label={`Productos (${products.length})`} />
+          <TabButton active={activeTab === 'documents'} onClick={() => setActiveTab('documents')} icon={<FileText className="w-4 h-4" />} label="Documentos" />
+          <TabButton
+            active={activeTab === 'roofFallback'}
+            onClick={() => setActiveTab('roofFallback')}
+            icon={<Globe className="w-4 h-4" />}
+            label="Fallback techos"
+          />
+          <TabButton
+            active={activeTab === 'trainingFeedback'}
+            onClick={() => setActiveTab('trainingFeedback')}
+            icon={<Zap className="w-4 h-4" />}
+            label="Aprendizaje"
+          />
+        </div>
         </header>
 
         <AnimatePresence mode="wait">
@@ -771,6 +778,18 @@ const loadRoofFallbackConfig = async () => {
               </div>
             </motion.div>
           )}
+
+          
+          {activeTab === 'trainingFeedback' && (
+              <motion.div
+                key="trainingFeedback"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+              >
+                <FeedbackTrainingPanel />
+              </motion.div>
+            )}
 
           {activeTab === 'applicants' && (
             <motion.div
