@@ -291,15 +291,24 @@ const DashboardPage: React.FC = () => {
                             <span
                               className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest ${
                                 req.status === 'pending'
-                                  ? 'bg-slate-100 text-slate-700'
+                                  ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                                  : req.status === 'reviewed'
+                                  ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300'
                                   : req.status === 'contacted'
-                                  ? 'bg-amber-100 text-amber-700'
+                                  ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
                                   : req.status === 'closed'
-                                  ? 'bg-emerald-100 text-emerald-700'
+                                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                                  : req.status === 'cancelled'
+                                  ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'
                                   : 'bg-slate-100 text-slate-700'
                               }`}
                             >
-                              {req.status}
+                              {req.status === 'pending' ? 'Pendiente'
+                                : req.status === 'reviewed' ? 'Revisado'
+                                : req.status === 'contacted' ? 'Contactado'
+                                : req.status === 'closed' ? 'Cerrado'
+                                : req.status === 'cancelled' ? 'Cancelado'
+                                : req.status}
                             </span>
                           </div>
 
@@ -358,37 +367,11 @@ const DashboardPage: React.FC = () => {
 
                         <div className="flex flex-wrap gap-2">
                           {req.kind === 'marketplace' ? (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updateMarketplaceRequestStatus((req as any).orderId, 'reviewed')
-                                }
-                                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-black uppercase tracking-widest"
-                              >
-                                Revisado
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updateMarketplaceRequestStatus((req as any).orderId, 'contacted')
-                                }
-                                className="px-4 py-2 rounded-xl bg-amber-500 text-slate-900 text-xs font-black uppercase tracking-widest"
-                              >
-                                Contactado
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updateMarketplaceRequestStatus((req as any).orderId, 'closed')
-                                }
-                                className="px-4 py-2 rounded-xl bg-emerald-500 text-white text-xs font-black uppercase tracking-widest"
-                              >
-                                Cerrado
-                              </button>
-                            </>
+                            <MarketplaceStatusButtons
+                              currentStatus={req.status as any}
+                              orderId={(req as any).orderId}
+                              onUpdate={updateMarketplaceRequestStatus}
+                            />
                           ) : (
                             <button
                               type="button"
@@ -1399,6 +1382,89 @@ const RespondLeadModal = ({
         </div>
       </motion.div>
     </div>
+  );
+};
+
+// ── Botones de estado para solicitudes de marketplace ──────────────────────────
+type MktStatus = 'pending' | 'reviewed' | 'contacted' | 'closed' | 'cancelled';
+
+const MarketplaceStatusButtons: React.FC<{
+  currentStatus: MktStatus;
+  orderId: string;
+  onUpdate: (orderId: string, status: MktStatus) => Promise<void>;
+}> = ({ currentStatus, orderId, onUpdate }) => {
+  const [loading, setLoading] = React.useState<MktStatus | null>(null);
+  const [localStatus, setLocalStatus] = React.useState<MktStatus>(currentStatus);
+
+  // Sync si cambia desde afuera
+  React.useEffect(() => {
+    setLocalStatus(currentStatus);
+  }, [currentStatus]);
+
+  const handle = async (next: MktStatus) => {
+    if (loading || localStatus === next) return;
+    setLoading(next);
+    try {
+      await onUpdate(orderId, next);
+      setLocalStatus(next);
+    } catch (e) {
+      console.error('Error actualizando estado:', e);
+    } finally {
+      setLoading(null);
+    }
+  };
+
+  const btn = (
+    status: MktStatus,
+    label: string,
+    activeClass: string,
+    inactiveClass: string
+  ) => {
+    const isActive = localStatus === status;
+    const isLoading = loading === status;
+    return (
+      <button
+        key={status}
+        type="button"
+        onClick={() => handle(status)}
+        disabled={!!loading}
+        className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all flex items-center gap-1.5 disabled:opacity-60 ${
+          isActive ? activeClass : inactiveClass
+        } ${isLoading ? 'cursor-wait' : 'hover:scale-105'}`}
+      >
+        {isLoading && (
+          <svg className="w-3 h-3 animate-spin" viewBox="0 0 24 24" fill="none">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
+          </svg>
+        )}
+        {isActive && !isLoading && <span>✓</span>}
+        {label}
+      </button>
+    );
+  };
+
+  return (
+    <>
+      {btn(
+        'reviewed',
+        'Revisado',
+        'bg-blue-500 text-white ring-2 ring-blue-300',
+        'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+      )}
+      {btn(
+        'contacted',
+        'Contactado',
+        'bg-amber-500 text-slate-900 ring-2 ring-amber-300',
+        'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+      )}
+      {btn(
+        'closed',
+        'Cerrado',
+        'bg-emerald-500 text-white ring-2 ring-emerald-300',
+        'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+      )}
+    </>
   );
 };
 

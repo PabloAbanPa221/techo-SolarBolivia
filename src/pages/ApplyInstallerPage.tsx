@@ -4,6 +4,15 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
 import { useSolarStore } from "../store/useSolarStore";
 import { UserRole } from "../types";
+import {
+  CheckCircle2,
+  Upload,
+  AlertCircle,
+  Clock,
+  XCircle,
+  FileText,
+  ChevronRight,
+} from "lucide-react";
 
 /**
  * POSTULACIÓN (PRO)
@@ -25,10 +34,10 @@ import { UserRole } from "../types";
 // -------------------------
 type DocType = "nit" | "ci" | "matricula";
 
-const REQUIRED_DOCS: { type: DocType; label: string }[] = [
-  { type: "nit", label: "NIT (PDF o imagen)" },
-  { type: "ci", label: "CI del representante (PDF o imagen)" },
-  { type: "matricula", label: "Matrícula / Registro (PDF o imagen)" },
+const REQUIRED_DOCS: { type: DocType; label: string; hint: string }[] = [
+  { type: "nit", label: "NIT", hint: "Número de Identificación Tributaria (PDF o imagen)" },
+  { type: "ci", label: "CI del representante", hint: "Cédula de identidad del representante legal (PDF o imagen)" },
+  { type: "matricula", label: "Matrícula / Registro", hint: "Registro de comercio o matrícula (PDF o imagen)" },
 ];
 
 type InstallerRow = {
@@ -78,6 +87,9 @@ const ApplyInstallerPage: React.FC = () => {
 
   // doc_type -> file_path (para feedback inmediato)
   const [docs, setDocs] = useState<Record<string, string>>({});
+
+  // uploading por tipo de doc (spinner individual)
+  const [uploadingDoc, setUploadingDoc] = useState<DocType | null>(null);
 
   // Mensajes
   const [msg, setMsg] = useState<string>("");
@@ -389,7 +401,7 @@ const ApplyInstallerPage: React.FC = () => {
   const renderDocStatus = (t: DocType) => {
     const row = docRows[t];
     if (!row) return <span className="text-slate-500 font-bold">Pendiente</span>;
-    if (row.status === "approved") return <span className="text-emerald-600 font-black">Aprobado</span>;
+    if (row.status === "approved") return <span className="text-emerald-600 font-black">Aprobado ✓</span>;
     if (row.status === "rejected") return <span className="text-red-600 font-black">Rechazado</span>;
     return <span className="text-amber-600 font-black">Subido</span>;
   };
@@ -399,10 +411,11 @@ const ApplyInstallerPage: React.FC = () => {
   // -------------------------
   if (!emailConfirmed) {
     return (
-      <div className="min-h-[calc(100vh-64px)] flex items-center justify-center px-6">
-        <div className="max-w-md bg-white dark:bg-slate-900 p-8 rounded-2xl border border-slate-200 dark:border-white/10">
+      <div className="min-h-[calc(100vh-64px)] flex items-center justify-center px-4 md:px-6">
+        <div className="w-full max-w-md bg-white dark:bg-slate-900 p-8 rounded-2xl border border-slate-200 dark:border-white/10">
+          <AlertCircle className="w-8 h-8 text-amber-500 mb-4" />
           <h2 className="text-xl font-black mb-3">Verifica tu correo</h2>
-          <p className="text-slate-500 mb-6">
+          <p className="text-slate-500 mb-6 text-sm">
             Para evitar abusos, debes confirmar tu email antes de postular. Si ya lo confirmaste, cierra sesión e inicia
             sesión otra vez para refrescar la sesión.
           </p>
@@ -415,7 +428,8 @@ const ApplyInstallerPage: React.FC = () => {
   }
 
   return (
-    <div className="min-h-[calc(100vh-64px)] px-6 py-16 bg-slate-50 dark:bg-slate-950">
+    <div className="min-h-[calc(100vh-64px)] px-4 md:px-6 py-10 md:py-16 bg-slate-50 dark:bg-slate-950">
+      {/* ── Overlays de proceso ── */}
       <AnimatePresence>
         {isSubmitting && (
           <motion.div
@@ -423,7 +437,7 @@ const ApplyInstallerPage: React.FC = () => {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[5000] bg-black/30 backdrop-blur-sm flex items-center justify-center"
+            className="fixed inset-0 z-[5000] bg-black/30 backdrop-blur-sm flex items-center justify-center p-4"
           >
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
@@ -451,7 +465,7 @@ const ApplyInstallerPage: React.FC = () => {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[5000] bg-black/30 backdrop-blur-sm flex items-center justify-center"
+            className="fixed inset-0 z-[5000] bg-black/30 backdrop-blur-sm flex items-center justify-center p-4"
           >
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
@@ -460,7 +474,7 @@ const ApplyInstallerPage: React.FC = () => {
               className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-3xl p-8 w-full max-w-sm shadow-2xl text-center"
             >
               <div className="w-16 h-16 rounded-2xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center mx-auto mb-4">
-                <span className="text-3xl">✓</span>
+                <CheckCircle2 className="w-8 h-8" />
               </div>
               <div className="font-black text-xl mb-1">¡Postulación enviada!</div>
               <div className="text-slate-500 text-sm font-bold">Ahora aparece en el Panel Maestro para revisión.</div>
@@ -469,132 +483,260 @@ const ApplyInstallerPage: React.FC = () => {
         )}
       </AnimatePresence>
 
-      <div className="max-w-3xl mx-auto bg-white dark:bg-slate-900 p-10 rounded-3xl border border-slate-200 dark:border-white/10">
-        <div className="flex items-start justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-3xl font-black">Postulación de Instalador</h1>
-            <p className="text-slate-500 font-medium">Sube tus documentos y envía la solicitud para revisión.</p>
+      {/* ── Contenido principal ── */}
+      <div className="max-w-3xl mx-auto">
+
+        {/* Cabecera + pill de estado */}
+        <div className="bg-white dark:bg-slate-900 p-6 md:p-10 rounded-3xl border border-slate-200 dark:border-white/10 mb-6">
+          <div className="flex items-start justify-between gap-4 mb-2">
+            <div>
+              <h1 className="text-2xl md:text-3xl font-black">Postulación de Instalador</h1>
+              <p className="text-slate-500 font-medium text-sm mt-1">
+                Sube tus documentos y envía la solicitud para revisión.
+              </p>
+            </div>
+
+            {statusPill && (
+              <div className={`shrink-0 px-3 md:px-4 py-1.5 md:py-2 rounded-full font-black text-xs ${statusPill.bg} ${statusPill.text}`}>
+                {statusPill.label}
+              </div>
+            )}
           </div>
 
-          {statusPill && (
-            <div className={`px-4 py-2 rounded-full font-black text-xs ${statusPill.bg} ${statusPill.text}`}>
-              {statusPill.label}
+          {/* Banner estado de postulación */}
+          {installerRow && (
+            <div className={`mt-5 p-4 rounded-2xl border flex items-start gap-3 ${
+              installerRow.status === "pending"
+                ? "bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-900/40"
+                : installerRow.status === "approved"
+                ? "bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/40"
+                : "bg-red-50 dark:bg-red-950/20 border-red-200 dark:border-red-900/40"
+            }`}>
+              {installerRow.status === "pending" && <Clock className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />}
+              {installerRow.status === "approved" && <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />}
+              {installerRow.status === "rejected" && <XCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />}
+              <div>
+                <div className={`font-black text-sm ${
+                  installerRow.status === "pending" ? "text-amber-700 dark:text-amber-400"
+                  : installerRow.status === "approved" ? "text-emerald-700 dark:text-emerald-400"
+                  : "text-red-700 dark:text-red-400"
+                }`}>
+                  {installerRow.status === "pending" && "Tu solicitud está en revisión. Te avisaremos cuando sea aprobada."}
+                  {installerRow.status === "approved" && "¡Aprobado! Cierra sesión e inicia otra vez si aún no ves el panel."}
+                  {installerRow.status === "rejected" && "Rechazada. Puedes contactar al admin para revisar observaciones."}
+                </div>
+
+                {installerRow.status === "approved" && (
+                  <button
+                    onClick={() => navigate("/dashboard", { replace: true })}
+                    className="mt-3 flex items-center gap-1.5 bg-emerald-600 text-white px-4 py-2 rounded-xl font-black text-sm"
+                  >
+                    Ir a mi Panel <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>
 
-        {/* Estado visual (cliente) */}
-        {installerRow && (
-          <div className="mb-8 p-4 rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950/30">
-            <div className="font-black mb-1">Estado de tu postulación</div>
-            <div className="text-sm font-bold text-slate-600 dark:text-slate-300">
-              {installerRow.status === "pending" && "Tu solicitud está en revisión. Te avisaremos cuando sea aprobada."}
-              {installerRow.status === "approved" && "¡Aprobado! Cierra sesión e inicia otra vez si aún no ves el panel."}
-              {installerRow.status === "rejected" && "Rechazada. Puedes contactar al admin para revisar observaciones."}
-            </div>
-
-            {installerRow.status === "approved" && (
-              <button
-                onClick={() => navigate("/dashboard", { replace: true })}
-                className="mt-4 bg-amber-500 text-slate-950 px-4 py-2 rounded-xl font-black"
-              >
-                Ir a mi Panel
-              </button>
-            )}
+        {/* Error global */}
+        {msg && (
+          <div className="mb-6 p-4 rounded-2xl bg-red-500/10 border border-red-200 dark:border-red-900/40 flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+            <span className="text-red-600 font-bold text-sm">{msg}</span>
           </div>
         )}
 
-        {msg && (
-          <div className="mb-6 p-4 rounded-xl bg-red-500/10 text-red-600 font-bold">{msg}</div>
-        )}
+        {/* ── Formulario principal ── */}
+        <div className="bg-white dark:bg-slate-900 p-6 md:p-10 rounded-3xl border border-slate-200 dark:border-white/10 mb-6">
+          <div className="text-[10px] font-black uppercase tracking-[0.3em] text-amber-500 mb-5">
+            Información de la empresa
+          </div>
 
-        {/* FORM */}
-        <div className="grid md:grid-cols-2 gap-6">
-          <input
-            className="p-4 rounded-xl border border-slate-200 dark:border-white/10 font-bold bg-white dark:bg-slate-950/40"
-            placeholder="Empresa"
-            value={companyName}
-            disabled={!canEditApplication}
-            onChange={(e) => setCompanyName(e.target.value)}
-          />
-          <input
-            className="p-4 rounded-xl border border-slate-200 dark:border-white/10 font-bold bg-white dark:bg-slate-950/40"
-            placeholder="Ciudad"
-            value={city}
-            disabled={!canEditApplication}
-            onChange={(e) => setCity(e.target.value)}
-          />
-          <textarea
-            className="md:col-span-2 p-4 rounded-xl border border-slate-200 dark:border-white/10 font-bold bg-white dark:bg-slate-950/40"
-            placeholder="Descripción (opcional)"
-            value={description}
-            disabled={!canEditApplication}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </div>
-
-        {/* DOCUMENTOS */}
-        <div className="mt-10 space-y-4">
-          {REQUIRED_DOCS.map((d) => (
-            <div key={d.type} className="flex items-center justify-between p-4 border border-slate-200 dark:border-white/10 rounded-2xl">
-              <div>
-                <div className="font-black">{d.label}</div>
-                <div className="text-xs text-slate-500">
-                  Estado: {docs[d.type] ? "Subido" : "Pendiente"} • Validación: {renderDocStatus(d.type)}
-                </div>
-                {docRows[d.type]?.notes && (
-                  <div className="text-xs text-red-600 font-bold mt-1">Obs: {docRows[d.type]?.notes}</div>
-                )}
-              </div>
-
-              <label className={`cursor-pointer px-4 py-2 rounded-xl font-black ${canEditApplication ? "bg-amber-500 text-slate-950" : "bg-slate-200 text-slate-500 cursor-not-allowed"}`}>
-                Subir
-                <input
-                  type="file"
-                  className="hidden"
-                  accept=".pdf,image/*"
-                  disabled={!canEditApplication}
-                  onChange={async (e) => {
-                    const inputEl = e.currentTarget as HTMLInputElement | null;
-                    const file = inputEl?.files?.[0];
-                    if (!file) return;
-
-                    try {
-                      await uploadDoc(d.type, file);
-                    } catch (err: any) {
-                      setMsg(err?.message ?? "Error subiendo documento.");
-                    } finally {
-                      if (inputEl) inputEl.value = "";
-                    }
-                  }}
-                />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
+            <div>
+              <label className="block text-xs font-black uppercase tracking-widest text-slate-400 mb-2 ml-1">
+                Empresa *
               </label>
+              <input
+                className="w-full p-4 rounded-xl border border-slate-200 dark:border-white/10 font-bold bg-white dark:bg-slate-950/40 text-sm placeholder:text-slate-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                placeholder="Ej: SolarTech Bolivia S.R.L."
+                value={companyName}
+                disabled={!canEditApplication}
+                onChange={(e) => setCompanyName(e.target.value)}
+              />
             </div>
-          ))}
+            <div>
+              <label className="block text-xs font-black uppercase tracking-widest text-slate-400 mb-2 ml-1">
+                Ciudad *
+              </label>
+              <input
+                className="w-full p-4 rounded-xl border border-slate-200 dark:border-white/10 font-bold bg-white dark:bg-slate-950/40 text-sm placeholder:text-slate-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                placeholder="Ej: Santa Cruz, La Paz, Cochabamba…"
+                value={city}
+                disabled={!canEditApplication}
+                onChange={(e) => setCity(e.target.value)}
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-black uppercase tracking-widest text-slate-400 mb-2 ml-1">
+                Descripción (opcional)
+              </label>
+              <textarea
+                className="w-full p-4 rounded-xl border border-slate-200 dark:border-white/10 font-bold bg-white dark:bg-slate-950/40 text-sm h-28 placeholder:text-slate-400 disabled:opacity-50 disabled:cursor-not-allowed resize-none"
+                placeholder="Describe tu empresa, experiencia, servicios ofrecidos…"
+                value={description}
+                disabled={!canEditApplication}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+            </div>
+          </div>
         </div>
 
-        {/* CAPTCHA opcional */}
+        {/* ── Documentos ── */}
+        <div className="bg-white dark:bg-slate-900 p-6 md:p-10 rounded-3xl border border-slate-200 dark:border-white/10 mb-6">
+          <div className="mb-5">
+            <div className="text-[10px] font-black uppercase tracking-[0.3em] text-amber-500 mb-1">
+              Documentos requeridos
+            </div>
+            <p className="text-xs text-slate-500 font-medium">
+              Sube los 3 documentos en formato PDF o imagen (máx. 6MB c/u).
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            {REQUIRED_DOCS.map((d) => {
+              const isUploaded = Boolean(docs[d.type]);
+              const isUploading = uploadingDoc === d.type;
+              const row = docRows[d.type];
+
+              return (
+                <div
+                  key={d.type}
+                  className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 border rounded-2xl transition-colors ${
+                    isUploaded
+                      ? "border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/50 dark:bg-emerald-950/10"
+                      : "border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950/20"
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                      isUploaded ? "bg-emerald-500/10" : "bg-slate-200 dark:bg-slate-800"
+                    }`}>
+                      {isUploaded
+                        ? <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                        : <FileText className="w-4 h-4 text-slate-400" />}
+                    </div>
+                    <div>
+                      <div className="font-black text-slate-900 dark:text-white text-sm">{d.label}</div>
+                      <div className="text-xs text-slate-500 font-medium mt-0.5">{d.hint}</div>
+                      <div className="text-xs mt-1">
+                        Estado: {docs[d.type] ? renderDocStatus(d.type) : <span className="text-slate-500 font-bold">Pendiente</span>}
+                      </div>
+                      {row?.notes && (
+                        <div className="text-xs text-red-600 font-bold mt-1 flex items-start gap-1">
+                          <AlertCircle className="w-3 h-3 shrink-0 mt-0.5" />
+                          Obs: {row.notes}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <label
+                    className={`shrink-0 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-black text-xs transition-all ${
+                      canEditApplication && !isUploading
+                        ? isUploaded
+                          ? "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-amber-500/10 hover:text-amber-600 cursor-pointer"
+                          : "bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"
+                        : "bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-not-allowed"
+                    }`}
+                  >
+                    {isUploading ? (
+                      <>
+                        <span className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                        Subiendo…
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-3.5 h-3.5" />
+                        {isUploaded ? "Reemplazar" : "Subir"}
+                      </>
+                    )}
+                    <input
+                      type="file"
+                      className="hidden"
+                      accept=".pdf,image/*"
+                      disabled={!canEditApplication || isUploading}
+                      onChange={async (e) => {
+                        const inputEl = e.currentTarget as HTMLInputElement | null;
+                        const file = inputEl?.files?.[0];
+                        if (!file) return;
+                        setUploadingDoc(d.type);
+                        try {
+                          await uploadDoc(d.type, file);
+                        } catch (err: any) {
+                          setMsg(err?.message ?? "Error subiendo documento.");
+                        } finally {
+                          setUploadingDoc(null);
+                          if (inputEl) inputEl.value = "";
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Barra de progreso de documentos */}
+          <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex items-center justify-between text-xs font-bold text-slate-500 mb-2">
+              <span>Documentos completados</span>
+              <span>{REQUIRED_DOCS.filter((d) => docs[d.type]).length} / {REQUIRED_DOCS.length}</span>
+            </div>
+            <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-amber-500 rounded-full transition-all duration-500"
+                style={{
+                  width: `${(REQUIRED_DOCS.filter((d) => docs[d.type]).length / REQUIRED_DOCS.length) * 100}%`,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* ── CAPTCHA opcional ── */}
         {SITE_KEY && (
-          <div className="mt-10">
-            <div className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] ml-2 mb-2">
+          <div className="bg-white dark:bg-slate-900 p-6 md:p-8 rounded-3xl border border-slate-200 dark:border-white/10 mb-6">
+            <div className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-3">
               Verificación anti-spam
             </div>
             <div ref={turnstileDivRef} />
             {!captchaToken && (
-              <div className="text-xs text-slate-500 font-bold mt-2">Completa el captcha para habilitar el envío.</div>
+              <div className="text-xs text-slate-500 font-bold mt-2">
+                Completa el captcha para habilitar el envío.
+              </div>
             )}
           </div>
         )}
 
+        {/* ── Botón enviar ── */}
         <button
           onClick={submitApplication}
-          disabled={isSubmitting || !requiredDocsOk || !companyName || !city || !canEditApplication || (SITE_KEY ? !captchaToken : false)}
-          className="mt-10 w-full bg-slate-900 text-white py-4 rounded-xl font-black disabled:opacity-40"
+          disabled={
+            isSubmitting ||
+            !requiredDocsOk ||
+            !companyName.trim() ||
+            !city.trim() ||
+            !canEditApplication ||
+            (SITE_KEY ? !captchaToken : false)
+          }
+          className="w-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 py-4 rounded-2xl font-black text-base disabled:opacity-40 disabled:cursor-not-allowed hover:scale-[1.01] transition-all"
         >
           {installerRow ? "Postulación registrada" : isSubmitting ? "Enviando..." : "Enviar postulación"}
         </button>
 
-        <div className="mt-4 text-xs text-slate-500 font-bold">
+        <div className="mt-4 text-xs text-slate-500 font-bold text-center">
           UID: {uid ?? "-"} {params.get("debug") ? ` | Captcha: ${captchaToken ? "OK" : "NO"}` : ""}
         </div>
       </div>

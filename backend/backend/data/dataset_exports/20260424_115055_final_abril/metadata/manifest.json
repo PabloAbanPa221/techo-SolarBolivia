@@ -1,0 +1,63 @@
+{
+  "name": "final_abril",
+  "notes": "ultima prueba",
+  "created_at": "2026-04-24T15:51:17.312325+00:00",
+  "total_requested": 2,
+  "total_exported": 2,
+  "total_skipped": 0,
+  "splits": {
+    "train": 2,
+    "val": 0,
+    "test": 0
+  },
+  "items": [
+    {
+      "id": "355d87bd-a6e2-458f-ad83-d1d6756b6daa",
+      "split": "train",
+      "image": "train/images/00001_355d87bd-a6e2-458f-ad83-d1d6756b6daa.png",
+      "mask": "train/masks/00001_355d87bd-a6e2-458f-ad83-d1d6756b6daa.png",
+      "model_version": "v4",
+      "source_type": "manual",
+      "feedback": "correct",
+      "review_status": "approved",
+      "quality_tier": "gold",
+      "approved_for_training": true,
+      "created_at": "2026-04-16T21:57:07.881244+00:00",
+      "area_m2": 102.85,
+      "confidence": 1,
+      "lat": -21.53664307,
+      "lng": -64.7193869,
+      "click_lat": -21.53664307,
+      "click_lng": -64.7193869,
+      "city": null,
+      "department": null,
+      "chip_path_original": null,
+      "mask_path_original": null,
+      "reviewed_mask_path": null
+    },
+    {
+      "id": "2d60af28-5dfb-4f4b-a86e-9fab04f5fa4b",
+      "split": "train",
+      "image": "train/images/00002_2d60af28-5dfb-4f4b-a86e-9fab04f5fa4b.png",
+      "mask": "train/masks/00002_2d60af28-5dfb-4f4b-a86e-9fab04f5fa4b.png",
+      "model_version": "v4",
+      "source_type": "manual",
+      "feedback": "correct",
+      "review_status": "approved",
+      "quality_tier": "gold",
+      "approved_for_training": true,
+      "created_at": "2026-04-17T01:20:11.163886+00:00",
+      "area_m2": 433.45,
+      "confidence": 1,
+      "lat": -21.53691661,
+      "lng": -64.71898249,
+      "click_lat": -21.53691661,
+      "click_lng": -64.71898249,
+      "city": null,
+      "department": null,
+      "chip_path_original": null,
+      "mask_path_original": null,
+      "reviewed_mask_path": null
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
   MapContainer,
   TileLayer,
@@ -30,6 +30,10 @@ import {
   CreditCard,
   CheckCircle2,
   Info,
+  Satellite,
+  Map,
+  X,
+  MapPin,
 } from 'lucide-react';
 
 import { useSolarStore } from '../store/useSolarStore';
@@ -40,9 +44,11 @@ import { UserRole, SuggestedScenario } from '../types';
 import { detectRoof, detectRoofONNX, exportRoofChip, saveRoofFeedback } from '../lib/api/roof';
 import confetti from 'canvas-confetti';
 import { InstallerDetailModal } from '../components/Marketplace/InstallerDetailModal';
+const FEEDBACK_FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLSevsxZcMxqp9zbvMT_F5wTkRNJEfAyYVDXa529KvNmwGw8K9g/viewform";
 
 function FixLeafletSize() {
   const map = useMap();
+
 
   useEffect(() => {
     const t1 = window.setTimeout(() => map.invalidateSize(), 0);
@@ -61,6 +67,17 @@ function FixLeafletSize() {
   return null;
 }
 
+// ── Componente interno para volar a coordenadas desde búsqueda ──
+function FlyToLocation({ target }: { target: [number, number] | null }) {
+  const map = useMap();
+  useEffect(() => {
+    if (target) {
+      map.flyTo(target, 18, { animate: true, duration: 1.2 });
+    }
+  }, [target, map]);
+  return null;
+}
+
 async function computeManualRoofArea(polygon: [number, number][]) {
   const API_URL = import.meta.env.VITE_ROOF_API_URL as string;
   if (!API_URL) throw new Error('Falta VITE_ROOF_API_URL');
@@ -72,7 +89,6 @@ async function computeManualRoofArea(polygon: [number, number][]) {
     },
     body: JSON.stringify({
       polygon,
-      
     }),
   });
 
@@ -92,25 +108,13 @@ function MapPageStyles() {
       }
 
       @keyframes solarPulseStroke {
-        0% {
-          opacity: 0.95;
-        }
-        50% {
-          opacity: 1;
-        }
-        100% {
-          opacity: 0.95;
-        }
+        0% { opacity: 0.95; }
+        50% { opacity: 1; }
+        100% { opacity: 0.95; }
       }
 
-      .no-scrollbar::-webkit-scrollbar {
-        display: none;
-      }
-
-      .no-scrollbar {
-        -ms-overflow-style: none;
-        scrollbar-width: none;
-      }
+      .no-scrollbar::-webkit-scrollbar { display: none; }
+      .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
       .click-ripple {
         position: absolute;
@@ -126,23 +130,159 @@ function MapPageStyles() {
       }
 
       @keyframes rippleScale {
-        0% {
-          transform: scale(0.6);
-          opacity: 0.9;
-        }
-        100% {
-          transform: scale(4.6);
-          opacity: 0;
-        }
+        0% { transform: scale(0.6); opacity: 0.9; }
+        100% { transform: scale(4.6); opacity: 0; }
       }
 
       .vertical-text {
         writing-mode: vertical-rl;
         text-orientation: mixed;
       }
+
+      .search-box-shadow {
+        box-shadow: 0 8px 32px rgba(0,0,0,0.18), 0 2px 8px rgba(0,0,0,0.10);
+      }
     `}</style>
   );
 }
+
+// ── Buscador de direcciones con Nominatim ──
+interface NominatimResult {
+  place_id: number;
+  display_name: string;
+  lat: string;
+  lon: string;
+}
+
+const AddressSearch: React.FC<{
+  onSelect: (lat: number, lng: number, label: string) => void;
+}> = ({ onSelect }) => {
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<NominatimResult[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState(false);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  
+
+  const search = useCallback(async (q: string) => {
+    if (q.trim().length < 3) {
+      setResults([]);
+      return;
+    }
+    setLoading(true);
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=5&countrycodes=bo&accept-language=es`;
+      const res = await fetch(url, {
+        headers: { 'Accept-Language': 'es' },
+      });
+      const data: NominatimResult[] = await res.json();
+      setResults(data);
+    } catch {
+      setResults([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value;
+    setQuery(val);
+    setOpen(true);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => search(val), 420);
+  };
+
+  const handleSelect = (r: NominatimResult) => {
+    onSelect(parseFloat(r.lat), parseFloat(r.lon), r.display_name);
+    setQuery(r.display_name.split(',')[0]);
+    setResults([]);
+    setOpen(false);
+  };
+
+  const handleClear = () => {
+    setQuery('');
+    setResults([]);
+    setOpen(false);
+    inputRef.current?.focus();
+  };
+
+  return (
+    <div className="relative w-full max-w-[340px]">
+      <div className="flex items-center gap-2 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-2.5 search-box-shadow">
+        <Search className="w-4 h-4 text-slate-400 shrink-0" />
+        <input
+          ref={inputRef}
+          type="text"
+          value={query}
+          onChange={handleChange}
+          onFocus={() => results.length > 0 && setOpen(true)}
+          placeholder="Buscar dirección o barrio..."
+          className="flex-1 bg-transparent text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 outline-none min-w-0"
+        />
+        {loading && <Loader2 className="w-4 h-4 text-amber-500 animate-spin shrink-0" />}
+        {query && !loading && (
+          <button onClick={handleClear} className="text-slate-400 hover:text-slate-700 dark:hover:text-white transition-colors shrink-0">
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
+      <AnimatePresence>
+        {open && results.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 4 }}
+            className="absolute top-full mt-2 left-0 right-0 bg-white/98 dark:bg-slate-900/98 backdrop-blur-xl border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden search-box-shadow z-[1600]"
+          >
+            {results.map((r) => (
+              <button
+                key={r.place_id}
+                onClick={() => handleSelect(r)}
+                className="w-full flex items-start gap-3 px-4 py-3 hover:bg-amber-50 dark:hover:bg-slate-800 transition-colors text-left border-b border-slate-100 dark:border-slate-800 last:border-b-0"
+              >
+                <MapPin className="w-4 h-4 text-amber-500 mt-0.5 shrink-0" />
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-200 leading-relaxed line-clamp-2">
+                  {r.display_name}
+                </span>
+              </button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
+
+// ── Toggle de capas ──
+const LayerToggle: React.FC<{
+  mode: 'sat' | 'osm';
+  onToggle: () => void;
+}> = ({ mode, onToggle }) => (
+  <button
+    onClick={onToggle}
+    className={`flex items-center gap-2 px-3 py-2.5 rounded-2xl border font-black text-[10px] uppercase tracking-widest transition-all active:scale-95 search-box-shadow ${
+      mode === 'sat'
+        ? 'bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-slate-200 dark:border-slate-800 text-slate-700 dark:text-white hover:border-amber-500'
+        : 'bg-amber-500 border-amber-400 text-slate-900'
+    }`}
+    title={mode === 'sat' ? 'Cambiar a mapa normal' : 'Cambiar a satelital'}
+    type="button"
+  >
+    {mode === 'sat' ? (
+      <>
+        <Map className="w-4 h-4" />
+        <span className="hidden sm:inline">Normal</span>
+      </>
+    ) : (
+      <>
+        <Satellite className="w-4 h-4" />
+        <span className="hidden sm:inline">Satelital</span>
+      </>
+    )}
+  </button>
+);
 
 const MapAnalysisPage: React.FC = () => {
   const {
@@ -161,11 +301,15 @@ const MapAnalysisPage: React.FC = () => {
   const installers = useSolarStore((s) => s.installers);
   const loadInstallersFromDb = useSolarStore((s) => (s as any).loadInstallersFromDb);
 
-
   const [ripples, setRipples] = useState<{ id: number; x: number; y: number }[]>([]);
   const [isDetecting, setIsDetecting] = useState(false);
   const [detectError, setDetectError] = useState<string | null>(null);
-  const [mapMode] = useState<'sat' | 'osm'>('sat');
+
+  // ── NUEVO: modo de capa del mapa (sat | osm) ──
+  const [mapMode, setMapMode] = useState<'sat' | 'osm'>('sat');
+
+  // ── NUEVO: target para FlyTo desde búsqueda ──
+  const [flyTarget, setFlyTarget] = useState<[number, number] | null>(null);
 
   const [datasetMode, setDatasetMode] = useState(false);
   const [lastChipId, setLastChipId] = useState<string | null>(null);
@@ -192,7 +336,7 @@ const MapAnalysisPage: React.FC = () => {
 
   const showToast = (msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast(null), 1800);
+    window.setTimeout(() => setToast(null), 2200);
   };
 
   useEffect(() => {
@@ -273,12 +417,27 @@ const MapAnalysisPage: React.FC = () => {
     };
   }, [isSendingFeedback, selectedRoof, lastClickLatLng, lastDetectionMeta, lastUiZoom]);
 
+  // ── Callback cuando el usuario elige una dirección del buscador ──
+  const handleAddressSelect = useCallback((lat: number, lng: number, _label: string) => {
+    setFlyTarget([lat, lng]);
+    // Si el mapa está en vista normal, avisar para cambiar a satelital antes de detectar
+    if (mapMode === 'osm') {
+      showToast('📍 Ubicación encontrada — cambia a vista Satelital para detectar el techo');
+    }
+  }, [mapMode]);
+
   const MapEvents = () => {
     const map = useMap();
 
     useMapEvents({
       async click(e) {
         if (step !== 1) return;
+
+        // ── NUEVO: si está en vista normal, mostrar aviso y NO detectar ──
+        if (mapMode === 'osm' && !manualMode) {
+          showToast('🛰️ Cambia a vista Satelital para poder detectar el techo');
+          return;
+        }
 
         const id = Date.now();
         setRipples((prev) => [...prev, { id, x: e.containerPoint.x, y: e.containerPoint.y }]);
@@ -333,10 +492,11 @@ const MapAnalysisPage: React.FC = () => {
         try {
           let out;
           try {
-            out = await detectRoofONNX({ lat, lng, zoom: zoomInt, mapType: mapMode });
+            // La detección siempre usa 'sat' internamente — la capa visible no afecta la lógica
+            out = await detectRoofONNX({ lat, lng, zoom: zoomInt, mapType: 'sat' });
           } catch (e) {
             console.warn('detectRoofONNX failed, fallback to detectRoof', e);
-            out = await detectRoof({ lat, lng, zoom: zoomInt, mapType: mapMode });
+            out = await detectRoof({ lat, lng, zoom: zoomInt, mapType: 'sat' });
           }
 
           setLastDetectionMeta({
@@ -384,19 +544,23 @@ const MapAnalysisPage: React.FC = () => {
     return null;
   };
 
+  // ── Tile URL según modo ──
+  const tileUrl = mapMode === 'sat'
+    ? `https://api.mapbox.com/styles/v1/mapbox/satellite-v9/tiles/256/{z}/{x}/{y}?access_token=${MB_TOKEN}`
+    : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+
   return (
     <div className="fixed left-0 right-0 bottom-0 top-16 z-0">
-
-
       <MapPageStyles />
 
+      {/* Toast */}
       <AnimatePresence>
         {toast && (
           <motion.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 8 }}
-            className="absolute top-6 left-1/2 -translate-x-1/2 z-[1200] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl px-5 py-3 rounded-2xl shadow-2xl border border-slate-200/50 dark:border-slate-800/50 text-sm font-black tracking-tight"
+            className="absolute top-6 left-1/2 -translate-x-1/2 z-[1500] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl px-5 py-3 rounded-2xl shadow-2xl border border-slate-200/50 dark:border-slate-800/50 text-sm font-black tracking-tight max-w-[90vw] text-center"
           >
             {toast}
           </motion.div>
@@ -423,15 +587,17 @@ const MapAnalysisPage: React.FC = () => {
             >
               <FixLeafletSize />
               <ZoomControl position="bottomright" />
+              <FlyToLocation target={flyTarget} />
 
               <TileLayer
-                url={
-                  mapMode === 'sat'
-                    ? `https://api.mapbox.com/styles/v1/mapbox/satellite-v9/tiles/256/{z}/{x}/{y}?access_token=${MB_TOKEN}`
-                    : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
-                }
+                key={mapMode}
+                url={tileUrl}
                 maxZoom={23}
-                attribution="© Mapbox © OpenStreetMap"
+                attribution={
+                  mapMode === 'sat'
+                    ? '© <a href="https://www.mapbox.com/">Mapbox</a>'
+                    : '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                }
               />
 
               <MapEvents />
@@ -453,11 +619,7 @@ const MapAnalysisPage: React.FC = () => {
                 <>
                   <Polyline
                     positions={manualPolygon}
-                    pathOptions={{
-                      color: '#22c55e',
-                      weight: 3,
-                      opacity: 1,
-                    }}
+                    pathOptions={{ color: '#22c55e', weight: 3, opacity: 1 }}
                   />
 
                   {manualPolygon.length >= 3 && (
@@ -489,7 +651,6 @@ const MapAnalysisPage: React.FC = () => {
                 </>
               )}
 
-
               {selectedRoof?.polygon && selectedRoof.polygon.length >= 3 && (
                 <>
                   <Polygon
@@ -515,9 +676,42 @@ const MapAnalysisPage: React.FC = () => {
                   />
                 </>
               )}
-              
             </MapContainer>
 
+            {/* ── BARRA SUPERIOR: Buscador + Toggle de capa ── */}
+            {step === 1 && (
+              <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[1200] flex items-center gap-2 w-full max-w-[600px] px-4">
+                <AddressSearch onSelect={handleAddressSelect} />
+                <LayerToggle
+                  mode={mapMode}
+                  onToggle={() => setMapMode((m) => (m === 'sat' ? 'osm' : 'sat'))}
+                />
+              </div>
+            )}
+
+            {/* ── Overlay banner indicador de modo ── */}
+            <AnimatePresence>
+              {step === 1 && mapMode === 'osm' && !isDetecting && !showConfirmOverlay && (
+                <motion.div
+                  initial={{ opacity: 0, y: -8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  className="absolute top-20 left-1/2 -translate-x-1/2 z-[1100] bg-amber-500 text-slate-900 px-5 py-2 rounded-full shadow-lg flex items-center gap-2 text-[11px] font-black uppercase tracking-widest"
+                >
+                  <Map className="w-3.5 h-3.5" />
+                  Vista normal — cambia a Satelital para detectar techos
+                  <button
+                    onClick={() => setMapMode('sat')}
+                    className="ml-2 bg-slate-900 text-white px-2 py-0.5 rounded-full text-[10px] font-black hover:bg-slate-800 transition-colors"
+                    type="button"
+                  >
+                    Cambiar
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* ── Confirm overlay ── */}
             <AnimatePresence>
               {showConfirmOverlay && selectedRoof && step === 1 && (
                 <motion.div
@@ -571,6 +765,7 @@ const MapAnalysisPage: React.FC = () => {
               )}
             </AnimatePresence>
 
+            {/* Dataset mode button (admin) */}
             {isAdmin && (
               <div className="absolute top-24 right-4 z-[1200] md:top-28 md:right-6">
                 <button
@@ -591,8 +786,8 @@ const MapAnalysisPage: React.FC = () => {
               </div>
             )}
           </div>
-          
 
+          {/* Panel manual */}
           {step === 1 && !datasetMode && (
             <div className="absolute top-24 left-6 z-[1200] md:top-28 md:left-8">
               <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-[2rem] border border-slate-200 dark:border-slate-800 shadow-2xl p-4 w-[300px]">
@@ -617,7 +812,13 @@ const MapAnalysisPage: React.FC = () => {
                         setManualPolygon([]);
                         setSelectedRoof(null);
                         setShowConfirmOverlay(false);
-                        showToast('Modo manual activado');
+                        // Al activar modo manual, cambiar a satelital automáticamente
+                        if (mapMode === 'osm') {
+                          setMapMode('sat');
+                          showToast('Vista cambiada a Satelital para modo manual');
+                        } else {
+                          showToast('Modo manual activado');
+                        }
                       }}
                       className="w-full py-3 rounded-2xl bg-emerald-500 text-white font-black text-[10px] uppercase tracking-widest"
                     >
@@ -705,9 +906,7 @@ const MapAnalysisPage: React.FC = () => {
 
                       <button
                         type="button"
-                        onClick={() => {
-                          setManualPolygon([]);
-                        }}
+                        onClick={() => setManualPolygon([])}
                         className="w-full py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-black text-[10px] uppercase tracking-widest"
                       >
                         Limpiar puntos
@@ -735,28 +934,25 @@ const MapAnalysisPage: React.FC = () => {
             </div>
           )}
 
-
+          {/* Indicador central de acción */}
           <AnimatePresence>
             {step === 1 && !isDetecting && !showConfirmOverlay && (
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0 }}
-                className="absolute top-8 left-1/2 -translate-x-1/2 z-[400] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl px-10 py-5 rounded-full shadow-[0_20px_50px_rgba(0,0,0,0.2)] border border-slate-200/50 dark:border-slate-800/50 flex items-center gap-5"
+                className="absolute bottom-8 left-1/2 -translate-x-1/2 z-[400] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl px-8 py-4 rounded-full shadow-[0_20px_50px_rgba(0,0,0,0.2)] border border-slate-200/50 dark:border-slate-800/50 flex items-center gap-4"
               >
-                <div className="w-3 h-3 bg-amber-500 rounded-full animate-ping shadow-[0_0_15px_rgba(245,158,11,0.5)]" />
-                <span className="text-base font-black tracking-tight text-slate-800 dark:text-white uppercase">
+                <div className={`w-3 h-3 rounded-full shadow-[0_0_15px_rgba(245,158,11,0.5)] ${mapMode === 'sat' ? 'bg-amber-500 animate-ping' : 'bg-slate-400'}`} />
+                <span className="text-sm font-black tracking-tight text-slate-800 dark:text-white uppercase">
                   {datasetMode && isAdmin
                     ? 'Modo Dataset: toca para guardar chips'
                     : manualMode
                       ? 'Modo manual: marca los puntos del techo'
-                      : 'Toca el techo de tu vivienda'}
+                      : mapMode === 'osm'
+                        ? 'Usa el buscador y cambia a Satelital para detectar'
+                        : 'Toca el techo de tu vivienda'}
                 </span>
-                {lastChipId && datasetMode && isAdmin && (
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-300">
-                    Último: <span className="font-mono">{lastChipId}</span>
-                  </span>
-                )}
               </motion.div>
             )}
           </AnimatePresence>
@@ -944,6 +1140,7 @@ const RoofPreviewCard = ({
         ? roof.polygon.reduce((acc, p) => acc + p[1], 0) / roof.polygon.length
         : -64.73;
 
+  // La preview del techo siempre usa imagen satelital de Mapbox — nunca cambia
   const staticUrl =
     roof && MB_TOKEN
       ? `https://api.mapbox.com/styles/v1/mapbox/satellite-v9/static/${centerLng},${centerLat},${zoom},0/${size}x${size}?access_token=${MB_TOKEN}`
@@ -1199,41 +1396,20 @@ const StepEnergy = () => {
         </div>
 
         <div className="grid grid-cols-3 gap-3">
-          <button
-            type="button"
-            onClick={() => setUserCategory('residential')}
-            className={`py-4 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all ${
-              userCategory === 'residential'
-                ? 'bg-white dark:bg-slate-800 border-2 border-amber-500 text-slate-900 dark:text-white shadow-lg'
-                : 'bg-slate-100 dark:bg-slate-900 border-2 border-transparent text-slate-500'
-            }`}
-          >
-            Residencial
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setUserCategory('commercial')}
-            className={`py-4 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all ${
-              userCategory === 'commercial'
-                ? 'bg-white dark:bg-slate-800 border-2 border-amber-500 text-slate-900 dark:text-white shadow-lg'
-                : 'bg-slate-100 dark:bg-slate-900 border-2 border-transparent text-slate-500'
-            }`}
-          >
-            Comercial
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setUserCategory('industrial')}
-            className={`py-4 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all ${
-              userCategory === 'industrial'
-                ? 'bg-white dark:bg-slate-800 border-2 border-amber-500 text-slate-900 dark:text-white shadow-lg'
-                : 'bg-slate-100 dark:bg-slate-900 border-2 border-transparent text-slate-500'
-            }`}
-          >
-            Industrial
-          </button>
+          {(['residential', 'commercial', 'industrial'] as const).map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setUserCategory(cat)}
+              className={`py-4 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all ${
+                userCategory === cat
+                  ? 'bg-white dark:bg-slate-800 border-2 border-amber-500 text-slate-900 dark:text-white shadow-lg'
+                  : 'bg-slate-100 dark:bg-slate-900 border-2 border-transparent text-slate-500'
+              }`}
+            >
+              {cat === 'residential' ? 'Residencial' : cat === 'commercial' ? 'Comercial' : 'Industrial'}
+            </button>
+          ))}
         </div>
 
         <FieldHelp text="Selecciona la categoría que más se parece al uso del inmueble. Esto ayuda a aplicar la tarifa y el comportamiento de consumo correctos." />
@@ -1331,7 +1507,6 @@ const StepEnergy = () => {
 };
 
 const StepReport = ({ onGoToMarketplace }: { onGoToMarketplace: () => void }) => {
-  
   const {
     results,
     selectedRoof,
@@ -1361,36 +1536,17 @@ const StepReport = ({ onGoToMarketplace }: { onGoToMarketplace: () => void }) =>
     const end = Date.now() + duration;
 
     const frame = () => {
-      confetti({
-        particleCount: 6,
-        spread: 70,
-        startVelocity: 35,
-        origin: { x: 0 },
-      });
-
-      confetti({
-        particleCount: 6,
-        spread: 70,
-        startVelocity: 35,
-        origin: { x: 1 },
-      });
-
+      confetti({ particleCount: 6, spread: 70, startVelocity: 35, origin: { x: 0 } });
+      confetti({ particleCount: 6, spread: 70, startVelocity: 35, origin: { x: 1 } });
       if (Date.now() < end) requestAnimationFrame(frame);
     };
 
-    confetti({
-      particleCount: 120,
-      spread: 90,
-      origin: { y: 0.6 },
-    });
-
+    confetti({ particleCount: 120, spread: 90, origin: { y: 0.6 } });
     frame();
   }, [results]);
 
   useEffect(() => {
-    return () => {
-      confettiDoneRef.current = false;
-    };
+    return () => { confettiDoneRef.current = false; };
   }, []);
 
   if (!results) return null;
@@ -1400,9 +1556,7 @@ const StepReport = ({ onGoToMarketplace }: { onGoToMarketplace: () => void }) =>
 
   const installCost = Number(results.estimatedCost ?? 0);
   const currentBillAnnualBs = Number(results.currentBillAnnualBs ?? 0);
-  const costWithoutSolar25y = Number(
-    results.gridCost25yBs ?? ((Number(energyInput.billBs ?? 0) || 0) * 12 * 25)
-  );
+  const costWithoutSolar25y = Number(results.gridCost25yBs ?? ((Number(energyInput.billBs ?? 0) || 0) * 12 * 25));
   const solarCost25y = Number(results.solarCost25yBs ?? 0);
   const economicDifference = Number(results.netSavings25yBs ?? 0);
   const equivalentYearsOfCurrentBill = Number(results.equivalentYearsOfCurrentBill ?? 0);
@@ -1427,45 +1581,16 @@ const StepReport = ({ onGoToMarketplace }: { onGoToMarketplace: () => void }) =>
   };
 
   const handleDownload = () => {
-    if (!isLoggedIn) {
-      setAskLead(true);
-      return;
-    }
+    if (!isLoggedIn) { setAskLead(true); return; }
     void doDownload();
   };
 
   const summaryCards = [
-    {
-      icon: <Zap className="w-4 h-4" />,
-      label: 'Potencia recomendada',
-      value: `${safeNum(results.kwp, 3)} kWp`,
-      desc: 'Tamaño estimado del sistema solar',
-    },
-    {
-      icon: <Leaf className="w-4 h-4" />,
-      label: 'Energía anual',
-      value: `${results.annualKwh.toLocaleString()} kWh`,
-      desc: 'Electricidad generada en un año',
-    },
-    {
-      icon: <CreditCard className="w-4 h-4" />,
-      label: 'Ahorro anual',
-      value: `Bs ${results.savingsBs.toLocaleString()}`,
-      desc: 'Reducción estimada en tu factura',
-    },
-    {
-      icon: <Calendar className="w-4 h-4" />,
-      label: 'Retorno estimado',
-      value: `${safeNum(results.roiYears, 1)} años`,
-      desc: 'Tiempo aproximado para recuperar la inversión',
-    },
-    {
-      icon: <Sun className="w-4 h-4" />,
-      label: 'HSP anual usada',
-      value: `${safeNum(results.hspAnnualUsed, 1)} h`,
-      desc: 'Radiación solar histórica usada en el cálculo',
-    },
-
+    { icon: <Zap className="w-4 h-4" />, label: 'Potencia recomendada', value: `${safeNum(results.kwp, 3)} kWp`, desc: 'Tamaño estimado del sistema solar' },
+    { icon: <Leaf className="w-4 h-4" />, label: 'Energía anual', value: `${results.annualKwh.toLocaleString()} kWh`, desc: 'Electricidad generada en un año' },
+    { icon: <CreditCard className="w-4 h-4" />, label: 'Ahorro anual', value: `Bs ${results.savingsBs.toLocaleString()}`, desc: 'Reducción estimada en tu factura' },
+    { icon: <Calendar className="w-4 h-4" />, label: 'Retorno estimado', value: `${safeNum(results.roiYears, 1)} años`, desc: 'Tiempo aproximado para recuperar la inversión' },
+    { icon: <Sun className="w-4 h-4" />, label: 'HSP anual usada', value: `${safeNum(results.hspAnnualUsed, 1)} h`, desc: 'Radiación solar histórica usada en el cálculo' },
   ];
 
   return (
@@ -1479,44 +1604,45 @@ const StepReport = ({ onGoToMarketplace }: { onGoToMarketplace: () => void }) =>
             <h4 className="text-xs font-black uppercase tracking-[0.2em] text-slate-900 dark:text-white">
               Simulación solar
             </h4>
-
-            <RoofPreviewCard
-                roof={selectedRoof}
-                onReset={() => {
-                  reset();
-                  setStep(1);
-                }}
-                compact
-              />
+            <RoofPreviewCard roof={selectedRoof} onReset={() => { reset(); setStep(1); }} compact />
             <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest leading-none">
               Resultado explicado en lenguaje simple
             </p>
           </div>
         </div>
 
-        <button
-          onClick={handleDownload}
-          disabled={isDownloading}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
-            isDownloading
-              ? 'bg-slate-100 text-slate-400'
-              : 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:scale-105 active:scale-95'
-          }`}
-          type="button"
-        >
-          {isDownloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-          {isDownloading ? 'Preparando PDF...' : 'Descargar PDF'}
-        </button>
+        <div className="flex items-center gap-3">
+          <a
+            href={FEEDBACK_FORM_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-2 px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest bg-emerald-500 text-white hover:bg-emerald-600 hover:scale-105 active:scale-95 transition-all"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            AYUDANOS A MEJORAR CON ESTA ENCUESTA 
+          </a>
+
+          <button
+            onClick={handleDownload}
+            disabled={isDownloading}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
+              isDownloading
+                ? 'bg-slate-100 text-slate-400'
+                : 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:scale-105 active:scale-95'
+            }`}
+            type="button"
+          >
+            {isDownloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+            {isDownloading ? 'Preparando PDF...' : 'Descargar PDF'}
+          </button>
+        </div>
       </div>
+
+
 
       <AnimatePresence>
         {errMsg && (
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 10 }}
-            className="bg-rose-50 text-rose-800 border border-rose-200 p-4 rounded-2xl text-xs font-bold"
-          >
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} className="bg-rose-50 text-rose-800 border border-rose-200 p-4 rounded-2xl text-xs font-bold">
             {errMsg}
           </motion.div>
         )}
@@ -1524,116 +1650,41 @@ const StepReport = ({ onGoToMarketplace }: { onGoToMarketplace: () => void }) =>
 
       <AnimatePresence>
         {askLead && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[2000] bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.98, y: 10 }}
-              className="w-full max-w-md bg-white dark:bg-slate-950 rounded-[2.5rem] p-8 shadow-2xl border border-slate-200 dark:border-slate-800"
-            >
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[2000] bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
+            <motion.div initial={{ opacity: 0, scale: 0.95, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.98, y: 10 }} className="w-full max-w-md bg-white dark:bg-slate-950 rounded-[2.5rem] p-8 shadow-2xl border border-slate-200 dark:border-slate-800">
               <div className="mb-6">
-                <div className="text-[10px] font-black uppercase tracking-[0.3em] text-amber-500">
-                  Guardar cotización
-                </div>
-                <h4 className="text-2xl font-black tracking-tighter text-slate-900 dark:text-white">
-                  Antes de descargar
-                </h4>
-                <p className="text-xs text-slate-500 font-medium mt-2">
-                  Puedes dejarnos tus datos para guardar esta cotización y compartirla después.
-                </p>
+                <div className="text-[10px] font-black uppercase tracking-[0.3em] text-amber-500">Guardar cotización</div>
+                <h4 className="text-2xl font-black tracking-tighter text-slate-900 dark:text-white">Antes de descargar</h4>
+                <p className="text-xs text-slate-500 font-medium mt-2">Puedes dejarnos tus datos para guardar esta cotización y compartirla después.</p>
               </div>
-
               <div className="space-y-3">
-                <input
-                  value={lead.name}
-                  onChange={(e) => setLead((s) => ({ ...s, name: e.target.value }))}
-                  placeholder="Nombre (opcional)"
-                  className="w-full px-5 py-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 outline-none"
-                />
-                <input
-                  value={lead.phone}
-                  onChange={(e) => setLead((s) => ({ ...s, phone: e.target.value }))}
-                  placeholder="Teléfono (opcional)"
-                  className="w-full px-5 py-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 outline-none"
-                />
-                <input
-                  value={lead.city}
-                  onChange={(e) => setLead((s) => ({ ...s, city: e.target.value }))}
-                  placeholder="Ciudad (opcional)"
-                  className="w-full px-5 py-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 outline-none"
-                />
+                <input value={lead.name} onChange={(e) => setLead((s) => ({ ...s, name: e.target.value }))} placeholder="Nombre (opcional)" className="w-full px-5 py-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 outline-none" />
+                <input value={lead.phone} onChange={(e) => setLead((s) => ({ ...s, phone: e.target.value }))} placeholder="Teléfono (opcional)" className="w-full px-5 py-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 outline-none" />
+                <input value={lead.city} onChange={(e) => setLead((s) => ({ ...s, city: e.target.value }))} placeholder="Ciudad (opcional)" className="w-full px-5 py-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 outline-none" />
               </div>
-
               <div className="flex gap-3 mt-8">
-                <button
-                  onClick={() => setAskLead(false)}
-                  className="flex-1 py-4 rounded-2xl border border-slate-200 dark:border-slate-800 font-black text-xs uppercase tracking-widest"
-                  type="button"
-                >
-                  Cancelar
-                </button>
-                <button
-                  onClick={() => {
-                    setAskLead(false);
-                    void doDownload({
-                      name: lead.name || undefined,
-                      phone: lead.phone || undefined,
-                      city: lead.city || undefined,
-                    });
-                  }}
-                  className="flex-1 py-4 rounded-2xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-black text-xs uppercase tracking-widest"
-                  type="button"
-                >
-                  Descargar PDF
-                </button>
+                <button onClick={() => setAskLead(false)} className="flex-1 py-4 rounded-2xl border border-slate-200 dark:border-slate-800 font-black text-xs uppercase tracking-widest" type="button">Cancelar</button>
+                <button onClick={() => { setAskLead(false); void doDownload({ name: lead.name || undefined, phone: lead.phone || undefined, city: lead.city || undefined }); }} className="flex-1 py-4 rounded-2xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-black text-xs uppercase tracking-widest" type="button">Descargar PDF</button>
               </div>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      <motion.div
-        initial={{ opacity: 0, y: 18, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.45 }}
-        className="bg-gradient-to-br from-emerald-500 to-emerald-600 p-10 rounded-[3.5rem] text-white shadow-[0_30px_60px_-15px_rgba(16,185,129,0.3)] relative overflow-hidden"
-      >
-        
+      <motion.div initial={{ opacity: 0, y: 18, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.45 }} className="bg-gradient-to-br from-emerald-500 to-emerald-600 p-10 rounded-[3.5rem] text-white shadow-[0_30px_60px_-15px_rgba(16,185,129,0.3)] relative overflow-hidden">
         {roofSource === 'fallback' && fallbackNote && (
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 p-6 rounded-[2.5rem] shadow-sm"
-          >
-            <div className="text-[10px] font-black uppercase tracking-[0.3em] text-amber-600 mb-2">
-              Apoyo de detección
-            </div>
-            <div className="text-sm font-black text-slate-900 dark:text-white leading-snug">
-              {fallbackNote}
-            </div>
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 p-6 rounded-[2.5rem] shadow-sm">
+            <div className="text-[10px] font-black uppercase tracking-[0.3em] text-amber-600 mb-2">Apoyo de detección</div>
+            <div className="text-sm font-black text-slate-900 dark:text-white leading-snug">{fallbackNote}</div>
           </motion.div>
         )}
 
-
         {roofSource === 'manual' && (
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/40 p-6 rounded-[2.5rem] shadow-sm"
-        >
-          <div className="text-[10px] font-black uppercase tracking-[0.3em] text-emerald-600 mb-2">
-            Delimitación manual
-          </div>
-          <div className="text-sm font-black text-slate-900 dark:text-white leading-snug">
-            Este resultado fue calculado usando un polígono dibujado manualmente por el usuario sobre el mapa.
-          </div>
-        </motion.div>
-      )}
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/40 p-6 rounded-[2.5rem] shadow-sm">
+            <div className="text-[10px] font-black uppercase tracking-[0.3em] text-emerald-600 mb-2">Delimitación manual</div>
+            <div className="text-sm font-black text-slate-900 dark:text-white leading-snug">Este resultado fue calculado usando un polígono dibujado manualmente por el usuario sobre el mapa.</div>
+          </motion.div>
+        )}
 
         <div className="relative z-10">
           <div className="flex items-center gap-2 mb-2 opacity-80">
@@ -1645,70 +1696,38 @@ const StepReport = ({ onGoToMarketplace }: { onGoToMarketplace: () => void }) =>
           </div>
           <p className="text-lg font-black mb-2">Costo estimado del sistema solar</p>
           <p className="text-sm font-bold opacity-85 leading-relaxed max-w-[85%]">
-            Para tu techo de {Math.round(selectedRoof?.area || 0)} m², el sistema estima una instalación capaz de
-            generar aproximadamente {results.annualKwh.toLocaleString()} kWh al año.
+            Para tu techo de {Math.round(selectedRoof?.area || 0)} m², el sistema estima una instalación capaz de generar aproximadamente {results.annualKwh.toLocaleString()} kWh al año.
           </p>
         </div>
         <Sun className="absolute -right-12 -bottom-12 w-64 h-64 text-white/10 rotate-12" />
       </motion.div>
 
       <div className="grid grid-cols-2 gap-4">
-        <LargeCompareCard
-          title="Instalar paneles solares"
-          value={`Bs ${Math.round(installCost).toLocaleString()}`}
-          subtitle="Costo estimado total del sistema"
-          desc="Es la inversión aproximada para implementar el sistema recomendado."
-        />
-        <LargeCompareCard
-          title="Seguir pagando luz 25 años"
-          value={`Bs ${Math.round(costWithoutSolar25y).toLocaleString()}`}
-          subtitle="Costo referencial sin instalar paneles"
-          desc="Es lo que pagarías manteniendo una factura mensual similar durante 25 años."
-        />
+        <LargeCompareCard title="Instalar paneles solares" value={`Bs ${Math.round(installCost).toLocaleString()}`} subtitle="Costo estimado total del sistema" desc="Es la inversión aproximada para implementar el sistema recomendado." />
+        <LargeCompareCard title="Seguir pagando luz 25 años" value={`Bs ${Math.round(costWithoutSolar25y).toLocaleString()}`} subtitle="Costo referencial sin instalar paneles" desc="Es lo que pagarías manteniendo una factura mensual similar durante 25 años." />
       </div>
 
       <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-6 rounded-[2.5rem] shadow-sm">
-        <div className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400 mb-2">
-          Comparación simple
-        </div>
-        <div className="text-3xl font-black text-slate-900 dark:text-white tracking-tight mb-2">
-          Diferencia aproximada: Bs {Math.round(economicDifference).toLocaleString()}
-        </div>
-        <div className="text-sm text-slate-500 font-medium leading-relaxed">
-          Este valor compara el costo estimado del sistema frente a seguir pagando facturas similares durante 25 años.
-          Es una referencia simple para ayudar a tomar una decisión.
-        </div>
+        <div className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400 mb-2">Comparación simple</div>
+        <div className="text-3xl font-black text-slate-900 dark:text-white tracking-tight mb-2">Diferencia aproximada: Bs {Math.round(economicDifference).toLocaleString()}</div>
+        <div className="text-sm text-slate-500 font-medium leading-relaxed">Este valor compara el costo estimado del sistema frente a seguir pagando facturas similares durante 25 años. Es una referencia simple para ayudar a tomar una decisión.</div>
       </div>
 
       <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-6 rounded-[2.5rem] shadow-sm">
-        <div className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400 mb-2">
-          Equivalencia frente a tu factura actual
-        </div>
-        <div className="text-3xl font-black text-slate-900 dark:text-white tracking-tight mb-2">
-          {safeNum(equivalentYearsOfCurrentBill, 1)} años
-        </div>
-        <div className="text-sm text-slate-500 font-medium leading-relaxed">
-          El costo estimado del sistema solar equivale aproximadamente a {safeNum(equivalentYearsOfCurrentBill, 1)} años
-          de seguir pagando una factura anual cercana a Bs {Math.round(currentBillAnnualBs).toLocaleString()}.
-        </div>
+        <div className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400 mb-2">Equivalencia frente a tu factura actual</div>
+        <div className="text-3xl font-black text-slate-900 dark:text-white tracking-tight mb-2">{safeNum(equivalentYearsOfCurrentBill, 1)} años</div>
+        <div className="text-sm text-slate-500 font-medium leading-relaxed">El costo estimado del sistema solar equivale aproximadamente a {safeNum(equivalentYearsOfCurrentBill, 1)} años de seguir pagando una factura anual cercana a Bs {Math.round(currentBillAnnualBs).toLocaleString()}.</div>
       </div>
 
       {roofLimitActive && (
         <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 p-6 rounded-[2.5rem] shadow-sm">
-          <div className="text-[10px] font-black uppercase tracking-[0.3em] text-amber-600 mb-2">
-            Límite por área disponible
-          </div>
-          <div className="text-sm font-black text-slate-900 dark:text-white leading-snug">
-            Tu techo no tiene área suficiente para cubrir completamente el porcentaje solicitado. La simulación se ajustó
-            automáticamente al máximo técnicamente posible con el espacio disponible.
-          </div>
-
+          <div className="text-[10px] font-black uppercase tracking-[0.3em] text-amber-600 mb-2">Límite por área disponible</div>
+          <div className="text-sm font-black text-slate-900 dark:text-white leading-snug">Tu techo no tiene área suficiente para cubrir completamente el porcentaje solicitado. La simulación se ajustó automáticamente al máximo técnicamente posible con el espacio disponible.</div>
           <div className="grid grid-cols-3 gap-3 mt-4">
             <MiniStat label="Cobertura solicitada" value={`${requestedCoveragePct}%`} />
             <MiniStat label="Máximo por techo" value={`${maxCoveragePct}%`} />
             <MiniStat label="Cobertura aplicada" value={`${appliedCoveragePct}%`} />
           </div>
-
           <div className="grid grid-cols-2 gap-3 mt-3">
             <MiniStat label="Área requerida" value={`${safeNum(results.requiredAreaM2, 2)} m²`} />
             <MiniStat label="Área disponible" value={`${safeNum(results.usableAreaM2, 2)} m²`} />
@@ -1717,39 +1736,15 @@ const StepReport = ({ onGoToMarketplace }: { onGoToMarketplace: () => void }) =>
       )}
 
       {results.guidanceNote && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4 }}
-          className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-6 rounded-[2.5rem] shadow-sm"
-        >
-          <div className="text-[8px] font-black uppercase text-slate-400 tracking-[0.2em] mb-2">
-            Explicación del resultado
-          </div>
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }} className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-6 rounded-[2.5rem] shadow-sm">
+          <div className="text-[8px] font-black uppercase text-slate-400 tracking-[0.2em] mb-2">Explicación del resultado</div>
           <div className="text-sm font-black text-slate-900 dark:text-white leading-snug">{results.guidanceNote}</div>
         </motion.div>
       )}
 
-      <motion.div
-        initial="hidden"
-        animate="visible"
-        variants={{
-          hidden: {},
-          visible: {
-            transition: {
-              staggerChildren: 0.08,
-            },
-          },
-        }}
-        className="grid grid-cols-2 gap-4"
-      >
+      <motion.div initial="hidden" animate="visible" variants={{ hidden: {}, visible: { transition: { staggerChildren: 0.08 } } }} className="grid grid-cols-2 gap-4">
         {summaryCards.map((item, i) => (
-          <motion.div
-            key={i}
-            initial={{ opacity: 0, y: 20, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.4 }}
-          >
+          <motion.div key={i} initial={{ opacity: 0, y: 20, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.4 }}>
             <ReportCard icon={item.icon} label={item.label} value={item.value} desc={item.desc} />
           </motion.div>
         ))}
@@ -1757,66 +1752,21 @@ const StepReport = ({ onGoToMarketplace }: { onGoToMarketplace: () => void }) =>
 
       {recommendedScenarios?.length > 0 && (
         <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-6 rounded-[2.5rem] shadow-sm">
-          <div className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400 mb-2">
-            Escenarios sugeridos
-          </div>
-          <div className="text-xl font-black text-slate-900 dark:text-white mb-4">
-            Combinaciones recomendadas para tu caso
-          </div>
-
+          <div className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400 mb-2">Escenarios sugeridos</div>
+          <div className="text-xl font-black text-slate-900 dark:text-white mb-4">Combinaciones recomendadas para tu caso</div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {recommendedScenarios.map((scenario: SuggestedScenario, idx: number) => (
-              <div
-                key={`${scenario.recommendationType}-${idx}`}
-                className="rounded-[2rem] border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-5"
-              >
-                <div className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-500 mb-2">
-                  {scenario.label}
-                </div>
-
-                <div className="text-2xl font-black text-slate-900 dark:text-white mb-1">
-                  {scenario.kwp.toFixed(2)} kWp
-                </div>
-
-                <div className="text-sm text-slate-500 font-medium mb-4">
-                  Cobertura objetivo: {Math.round(scenario.coverageFraction * 100)}%
-                </div>
-
+              <div key={`${scenario.recommendationType}-${idx}`} className="rounded-[2rem] border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-5">
+                <div className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-500 mb-2">{scenario.label}</div>
+                <div className="text-2xl font-black text-slate-900 dark:text-white mb-1">{scenario.kwp.toFixed(2)} kWp</div>
+                <div className="text-sm text-slate-500 font-medium mb-4">Cobertura objetivo: {Math.round(scenario.coverageFraction * 100)}%</div>
                 <div className="space-y-2 text-sm">
-                  <div className="flex justify-between gap-3">
-                    <span className="text-slate-500">Energía anual</span>
-                    <span className="font-black text-slate-900 dark:text-white">
-                      {Math.round(scenario.annualKwh).toLocaleString()} kWh
-                    </span>
-                  </div>
-
-                  <div className="flex justify-between gap-3">
-                    <span className="text-slate-500">Costo estimado</span>
-                    <span className="font-black text-slate-900 dark:text-white">
-                      Bs {Math.round(scenario.estimatedCostBs).toLocaleString()}
-                    </span>
-                  </div>
-
-                  <div className="flex justify-between gap-3">
-                    <span className="text-slate-500">Ahorro anual</span>
-                    <span className="font-black text-slate-900 dark:text-white">
-                      Bs {Math.round(scenario.savingsBsYear).toLocaleString()}
-                    </span>
-                  </div>
-
-                  <div className="flex justify-between gap-3">
-                    <span className="text-slate-500">ROI</span>
-                    <span className="font-black text-slate-900 dark:text-white">
-                      {scenario.roiYears == null ? '—' : `${scenario.roiYears.toFixed(1)} años`}
-                    </span>
-                  </div>
+                  <div className="flex justify-between gap-3"><span className="text-slate-500">Energía anual</span><span className="font-black text-slate-900 dark:text-white">{Math.round(scenario.annualKwh).toLocaleString()} kWh</span></div>
+                  <div className="flex justify-between gap-3"><span className="text-slate-500">Costo estimado</span><span className="font-black text-slate-900 dark:text-white">Bs {Math.round(scenario.estimatedCostBs).toLocaleString()}</span></div>
+                  <div className="flex justify-between gap-3"><span className="text-slate-500">Ahorro anual</span><span className="font-black text-slate-900 dark:text-white">Bs {Math.round(scenario.savingsBsYear).toLocaleString()}</span></div>
+                  <div className="flex justify-between gap-3"><span className="text-slate-500">ROI</span><span className="font-black text-slate-900 dark:text-white">{scenario.roiYears == null ? '—' : `${scenario.roiYears.toFixed(1)} años`}</span></div>
                 </div>
-
-                {scenario.note && (
-                  <div className="mt-4 text-xs text-slate-500 font-medium leading-relaxed">
-                    {scenario.note}
-                  </div>
-                )}
+                {scenario.note && <div className="mt-4 text-xs text-slate-500 font-medium leading-relaxed">{scenario.note}</div>}
               </div>
             ))}
           </div>
@@ -1829,12 +1779,7 @@ const StepReport = ({ onGoToMarketplace }: { onGoToMarketplace: () => void }) =>
         <>
           <AnimatePresence>
             {showSuccess && (
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                className="flex items-center gap-3 bg-emerald-500/10 border border-emerald-500/20 p-4 rounded-2xl text-emerald-600 dark:text-emerald-400"
-              >
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="flex items-center gap-3 bg-emerald-500/10 border border-emerald-500/20 p-4 rounded-2xl text-emerald-600 dark:text-emerald-400">
                 <CheckCircle2 className="w-5 h-5" />
                 <span className="text-xs font-black uppercase tracking-widest">Informe descargado con éxito</span>
               </motion.div>
@@ -1842,15 +1787,10 @@ const StepReport = ({ onGoToMarketplace }: { onGoToMarketplace: () => void }) =>
           </AnimatePresence>
 
           <div className="space-y-4 pt-4">
-            <button
-              onClick={onGoToMarketplace}
-              className="w-full bg-amber-500 text-slate-900 py-7 rounded-[3rem] font-black text-xl flex items-center justify-center gap-4 group shadow-2xl hover:-translate-y-1 active:scale-95 transition-all"
-              type="button"
-            >
+            <button onClick={onGoToMarketplace} className="w-full bg-amber-500 text-slate-900 py-7 rounded-[3rem] font-black text-xl flex items-center justify-center gap-4 group shadow-2xl hover:-translate-y-1 active:scale-95 transition-all" type="button">
               Ver instaladores recomendados
               <ArrowRight className="w-6 h-6 group-hover:translate-x-2 transition-transform" />
             </button>
-
             <p className="text-center text-[9px] text-slate-400 font-bold uppercase tracking-[0.2em] px-10 leading-relaxed">
               *Cálculos basados en radiación solar histórica y en los datos ingresados por el usuario.
             </p>
@@ -1861,67 +1801,32 @@ const StepReport = ({ onGoToMarketplace }: { onGoToMarketplace: () => void }) =>
   );
 };
 
-const AnimatedNumber = ({
-  value,
-  duration = 1,
-}: {
-  value: number;
-  duration?: number;
-}) => {
+const AnimatedNumber = ({ value, duration = 1 }: { value: number; duration?: number }) => {
   const [display, setDisplay] = useState(0);
-
   useEffect(() => {
     let start = 0;
     const increment = value / (duration * 60);
-
     const step = () => {
       start += increment;
-      if (start >= value) {
-        setDisplay(value);
-        return;
-      }
+      if (start >= value) { setDisplay(value); return; }
       setDisplay(start);
       requestAnimationFrame(step);
     };
-
     step();
   }, [value, duration]);
-
   return <span>{Math.round(display).toLocaleString()}</span>;
 };
 
-const ReportCard = ({
-  icon,
-  label,
-  value,
-  desc,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  desc: string;
-}) => (
+const ReportCard = ({ icon, label, value, desc }: { icon: React.ReactNode; label: string; value: string; desc: string }) => (
   <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-6 rounded-[2.5rem] flex flex-col hover:border-amber-500/30 transition-all group shadow-sm">
-    <div className="text-amber-500 mb-3 bg-amber-50 dark:bg-amber-900/10 w-8 h-8 rounded-lg flex items-center justify-center group-hover:scale-110 transition-transform">
-      {icon}
-    </div>
+    <div className="text-amber-500 mb-3 bg-amber-50 dark:bg-amber-900/10 w-8 h-8 rounded-lg flex items-center justify-center group-hover:scale-110 transition-transform">{icon}</div>
     <div className="text-[8px] font-black uppercase text-slate-400 tracking-[0.2em] mb-1">{label}</div>
     <div className="text-xl font-black text-slate-900 dark:text-white tracking-tighter mb-1 leading-none">{value}</div>
     <div className="text-[10px] text-slate-500 font-medium leading-snug">{desc}</div>
   </div>
 );
 
-const LargeCompareCard = ({
-  title,
-  value,
-  subtitle,
-  desc,
-}: {
-  title: string;
-  value: string;
-  subtitle: string;
-  desc: string;
-}) => (
+const LargeCompareCard = ({ title, value, subtitle, desc }: { title: string; value: string; subtitle: string; desc: string }) => (
   <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-7 rounded-[2.5rem] shadow-sm">
     <div className="text-[10px] font-black uppercase tracking-[0.25em] text-slate-400 mb-2">{title}</div>
     <div className="text-3xl font-black tracking-tight text-slate-900 dark:text-white mb-2">{value}</div>
@@ -1942,27 +1847,15 @@ const MarketplaceOverlay = ({ onBack, installers }: { onBack: () => void; instal
   const [selectedInstaller, setSelectedInstaller] = useState<any | null>(null);
 
   return (
-    <motion.div
-      key="marketplace-full"
-      initial={{ opacity: 0, scale: 0.95, x: 100 }}
-      animate={{ opacity: 1, scale: 1, x: 0 }}
-      exit={{ opacity: 0, scale: 1.05, x: 100 }}
-      className="absolute inset-0 z-[1000] bg-white dark:bg-slate-950 overflow-y-auto no-scrollbar"
-    >
+    <motion.div key="marketplace-full" initial={{ opacity: 0, scale: 0.95, x: 100 }} animate={{ opacity: 1, scale: 1, x: 0 }} exit={{ opacity: 0, scale: 1.05, x: 100 }} className="absolute inset-0 z-[1000] bg-white dark:bg-slate-950 overflow-y-auto no-scrollbar">
       <div className="max-w-7xl mx-auto px-16 py-24">
         <div className="flex items-center gap-10 mb-20">
-          <button
-            onClick={onBack}
-            className="p-8 bg-white dark:bg-slate-900 rounded-[3rem] shadow-2xl hover:bg-slate-50 active:scale-95 transition-all border border-slate-100 dark:border-slate-800"
-            type="button"
-          >
+          <button onClick={onBack} className="p-8 bg-white dark:bg-slate-900 rounded-[3rem] shadow-2xl hover:bg-slate-50 active:scale-95 transition-all border border-slate-100 dark:border-slate-800" type="button">
             <ArrowLeft className="w-10 h-10 text-slate-900 dark:text-white" />
           </button>
           <div>
             <h2 className="text-7xl font-black tracking-tighter leading-none mb-4">Proveedores</h2>
-            <p className="text-slate-500 font-bold text-2xl uppercase tracking-widest opacity-60">
-              Instalación garantizada en toda Bolivia.
-            </p>
+            <p className="text-slate-500 font-bold text-2xl uppercase tracking-widest opacity-60">Instalación garantizada en toda Bolivia.</p>
           </div>
         </div>
 
@@ -1972,32 +1865,19 @@ const MarketplaceOverlay = ({ onBack, installers }: { onBack: () => void; instal
           {top.length === 0 ? (
             <div className="md:col-span-2 lg:col-span-3">
               <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/40 p-10">
-                <div className="text-slate-900 dark:text-white text-xl font-black tracking-tight mb-2">
-                  Aún no hay instaladores aprobados
-                </div>
-                <div className="text-slate-500 font-medium max-w-2xl">
-                  Cuando existan instaladores aprobados en Supabase, aparecerán aquí automáticamente.
-                </div>
+                <div className="text-slate-900 dark:text-white text-xl font-black tracking-tight mb-2">Aún no hay instaladores aprobados</div>
+                <div className="text-slate-500 font-medium max-w-2xl">Cuando existan instaladores aprobados en Supabase, aparecerán aquí automáticamente.</div>
               </div>
             </div>
           ) : (
             top.map((inst: any) => (
-              <InstallerCard
-                key={inst.id ?? inst.installer_id}
-                installer={inst}
-                onClick={() => setSelectedInstaller(inst)}
-              />
+              <InstallerCard key={inst.id ?? inst.installer_id} installer={inst} onClick={() => setSelectedInstaller(inst)} />
             ))
           )}
         </div>
       </div>
       <AnimatePresence>
-        {selectedInstaller && (
-          <InstallerDetailModal
-            installer={selectedInstaller}
-            onClose={() => setSelectedInstaller(null)}
-          />
-        )}
+        {selectedInstaller && <InstallerDetailModal installer={selectedInstaller} onClose={() => setSelectedInstaller(null)} />}
       </AnimatePresence>
     </motion.div>
   );

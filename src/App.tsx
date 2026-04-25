@@ -14,6 +14,7 @@ import AdminDashboard from './pages/AdminDashboard';
 import FollowupPage from './pages/FollowupPage';
 import PartnersPage from './pages/PartnersPage';
 import ApplyInstallerPage from './pages/ApplyInstallerPage';
+import ProfilePage from './pages/ProfilePage';
 
 import { useSolarStore } from './store/useSolarStore';
 import { UserRole } from './types';
@@ -29,7 +30,7 @@ const Protected = ({ allow, children }) => {
   const authReady = useSolarStore((s) => s.authReady);
 
   // Al recargar, Supabase tarda un momento en devolver la sesión.
-  // Mientras tanto NO redirigimos para evitar “me manda al login aunque ya estaba logueado”.
+  // Mientras tanto NO redirigimos para evitar "me manda al login aunque ya estaba logueado".
   if (!authReady) {
     return (
       <div className="min-h-[calc(100vh-64px)] flex items-center justify-center px-6">
@@ -117,6 +118,15 @@ const AppContent = () => {
             <Route path="/seguimiento/:token" element={<PageTransition><FollowupPage /></PageTransition>} />
             <Route path="/partners" element={<PageTransition><PartnersPage /></PageTransition>} />
             <Route path="/apply-installer" element={<PageTransition><ApplyInstallerPage /></PageTransition>} />
+
+            <Route
+              path="/perfil"
+              element={
+                <Protected allow={[UserRole.CUSTOMER, UserRole.INSTALLER, UserRole.ADMIN]}>
+                  <PageTransition><ProfilePage /></PageTransition>
+                </Protected>
+              }
+            />
 
             {/* ruta no encontrada */}
             <Route path="*" element={<Navigate to="/" replace />} />

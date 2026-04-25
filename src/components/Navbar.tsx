@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Sun, User, LogOut, LayoutDashboard, ShieldCheck, ShoppingCart } from 'lucide-react';
+import { Sun, User, LogOut, LayoutDashboard, ShieldCheck, ShoppingCart, UserCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useSolarStore } from '../store/useSolarStore';
 import { UserRole } from '../types';
@@ -109,23 +109,40 @@ const Navbar: React.FC = () => {
                   </Link>
                 )}
 
-                <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1 pr-3 rounded-full">
-                  <div className="w-8 h-8 bg-amber-500 rounded-full flex items-center justify-center font-black text-xs text-slate-900">
-                    {user?.name?.[0]?.toUpperCase() ?? 'U'}
-                  </div>
+                <div className="flex items-center gap-1 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1 rounded-full">
+                  <Link
+                    to="/perfil"
+                    className="flex items-center gap-2 px-2 hover:opacity-75 transition-opacity"
+                    title="Mi perfil"
+                  >
+                    <div className="w-8 h-8 bg-amber-500 rounded-full flex items-center justify-center font-black text-xs text-slate-900 shrink-0">
+                      {user?.name?.[0]?.toUpperCase() ?? 'U'}
+                    </div>
 
-                  <div className="hidden sm:block">
-                    <div className="text-[10px] font-black leading-none text-slate-900 dark:text-white uppercase truncate max-w-[90px]">
-                      {user?.name ?? 'Usuario'}
+                    <div className="hidden sm:block">
+                      <div className="text-[10px] font-black leading-none text-slate-900 dark:text-white uppercase truncate max-w-[90px]">
+                        {user?.name ?? 'Usuario'}
+                      </div>
+                      <div className="text-[8px] font-bold text-slate-400 uppercase tracking-tighter">
+                        {roleLabel.top} • {roleLabel.bottom}
+                      </div>
                     </div>
-                    <div className="text-[8px] font-bold text-slate-400 uppercase tracking-tighter">
-                      {roleLabel.top} • {roleLabel.bottom}
-                    </div>
-                  </div>
+                  </Link>
+
+                  <div className="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-1" />
+
+                  <Link
+                    to="/perfil"
+                    className="p-1.5 text-slate-400 hover:text-amber-500 transition-colors"
+                    title="Mi perfil"
+                    aria-label="Mi perfil"
+                  >
+                    <UserCircle className="w-4 h-4" />
+                  </Link>
 
                   <button
                     onClick={() => logout()}
-                    className="ml-2 p-1 text-slate-400 hover:text-red-500 transition-colors"
+                    className="p-1.5 mr-1 text-slate-400 hover:text-red-500 transition-colors"
                     title="Cerrar sesión"
                     aria-label="Cerrar sesión"
                   >

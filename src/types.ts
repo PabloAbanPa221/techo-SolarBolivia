@@ -362,3 +362,32 @@ export interface VerifiedRoofFootprint {
   city?: string | null;
   notes?: string | null;
 }
+
+// ─── Historial de simulaciones del usuario ───────────────────────────────────
+
+export interface QuoteHistoryResult {
+  kwp: number;
+  annualKwh: number;
+  savingsBsYear: number;
+  estimatedCostBs: number;
+  roiYears: number | null;
+  co2AvoidedAnnualKg: number | null;
+  vanBs: number | null;
+  tirPct: number | null;
+}
+
+export interface QuoteHistory {
+  id: string;
+  createdAt: string;
+  publicToken: string;
+  leadName: string | null;
+  leadCity: string | null;
+  lat: number;
+  lng: number;
+  areaM2: number;
+  category: string;
+  coverageFraction: number;
+  billBsMonth: number | null;
+  consumptionKwhMonth: number | null;
+  result: QuoteHistoryResult | null;
+}
