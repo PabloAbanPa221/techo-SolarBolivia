@@ -110,7 +110,7 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ onClose }) => {
       >
         <div className="flex-1 flex flex-col h-full overflow-hidden">
           {/* Header */}
-          <div className="p-8 md:p-10 border-b border-slate-100 dark:border-white/5 flex items-center justify-between bg-white dark:bg-slate-900 sticky top-0 z-10 shrink-0">
+          <div className="p-5 sm:p-6 md:p-10 border-b border-slate-100 dark:border-white/5 flex items-center justify-between bg-white dark:bg-slate-900 sticky top-0 z-10 shrink-0">
             <div className="flex items-center gap-5">
               <div className="w-16 h-16 bg-amber-500 rounded-3xl flex items-center justify-center text-slate-900 shadow-2xl shadow-amber-500/30">
                 <ShoppingCart className="w-8 h-8" />
@@ -130,14 +130,14 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ onClose }) => {
           </div>
 
           {/* Dynamic Step Content - Scrollable Area maximized */}
-          <div className="flex-1 overflow-y-auto no-scrollbar p-8 md:p-12">
+          <div className="flex-1 overflow-y-auto no-scrollbar p-4 sm:p-6 md:p-10">
             <AnimatePresence mode="wait">
               {step === 'list' && (
                 <motion.div key="list" initial={{ opacity: 0, x: -30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 30 }} className="space-y-12">
                   
                   {cart.length === 0 ? (
                     <div className="h-full flex flex-col items-center justify-center text-center space-y-10 py-32">
-                      <div className="w-40 h-40 bg-slate-50 dark:bg-slate-800/50 rounded-[4rem] flex items-center justify-center text-slate-300 relative">
+                      <div className="w-28 h-28 md:w-40 md:h-40 bg-slate-50 dark:bg-slate-800/50 rounded-[4rem] flex items-center justify-center text-slate-300 relative">
                         <ShoppingBag className="w-20 h-20" />
                       </div>
                       <h3 className="text-3xl font-black text-slate-900 dark:text-white tracking-tight">Carrito vacío</h3>
@@ -155,7 +155,7 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ onClose }) => {
                             </div>
                             <div className="grid grid-cols-1 gap-4">
                               {items.map(item => (
-                                <div key={item.id} className="bg-white dark:bg-slate-800/30 p-8 rounded-[3rem] border border-slate-100 dark:border-white/5 flex items-center gap-8 group hover:shadow-2xl transition-all">
+                                <div key={item.id} className="bg-white dark:bg-slate-800/30 p-8 rounded-[3rem] border border-slate-100 dark:border-white/5 flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-8 group hover:shadow-2xl transition-all">
                                   <div className="w-24 h-24 bg-slate-50 dark:bg-slate-950 rounded-3xl p-4 flex-shrink-0">
                                     <img src={item.image} alt={item.name} className="w-full h-full object-contain" />
                                   </div>
@@ -185,7 +185,7 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ onClose }) => {
 
               {step === 'checkout' && (
                 <motion.div key="checkout" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 1.05 }} className="space-y-12">
-                  <div className="bg-amber-50 dark:bg-amber-900/10 p-10 rounded-[3.5rem] border border-amber-500/20 flex gap-6">
+                  <div className="bg-amber-50 dark:bg-amber-900/10 p-5 md:p-10 rounded-[2rem] md:rounded-[3.5rem] border border-amber-500/20 flex gap-6">
                     <Info className="w-10 h-10 text-amber-500 shrink-0" />
                     <div>
                       <h4 className="font-black text-amber-500 uppercase tracking-widest text-xs mb-2">Pago directo al socio</h4>
@@ -225,7 +225,7 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ onClose }) => {
               {step === 'success' && (
                 <motion.div key="success" initial={{ opacity: 0, scale: 0.85 }} animate={{ opacity: 1, scale: 1 }} className="h-full flex flex-col items-center justify-center text-center p-16 space-y-12">
                   <CheckCircle2 className="w-32 h-32 text-emerald-500" />
-                  <h3 className="text-6xl font-black tracking-tighter">¡Solicitud Enviada!</h3>
+                  <h3 className="text-4xl md:text-6xl font-black tracking-tighter">¡Solicitud Enviada!</h3>
                   <p className="text-slate-500 text-xl font-medium max-w-md mx-auto">Pronto serás contactado por los instaladores para coordinar la entrega.</p>
                   <button onClick={onClose} className="bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-20 py-6 rounded-3xl font-black text-xl hover:scale-105 active:scale-95 transition-all">Cerrar</button>
                 </motion.div>
@@ -236,7 +236,7 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ onClose }) => {
           {/* Footer Navigation */}
 
           {cart.length > 0 && step !== 'success' && (
-            <div className="p-8 md:p-12 border-t border-slate-100 dark:border-white/5 bg-slate-50/50 dark:bg-slate-950/40 backdrop-blur-xl shrink-0">
+            <div className="p-4 sm:p-6 md:p-10 border-t border-slate-100 dark:border-white/5 bg-slate-50/50 dark:bg-slate-950/40 backdrop-blur-xl shrink-0">
               <div className="flex items-center justify-between mb-10">
                 <div className="space-y-1">
                   <span className="text-[11px] font-black text-amber-500 uppercase tracking-[0.4em] block">
@@ -244,7 +244,7 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ onClose }) => {
                   </span>
                   <div className="flex items-baseline gap-3">
                     <span className="text-2xl font-black text-slate-300">Bs</span>
-                    <span className="text-6xl font-black text-slate-900 dark:text-white tracking-tighter">
+                    <span className="text-4xl md:text-6xl font-black text-slate-900 dark:text-white tracking-tighter">
                       {getCartTotal().toLocaleString()}
                     </span>
                   </div>
@@ -318,7 +318,7 @@ const CartDrawer: React.FC<CartDrawerProps> = ({ onClose }) => {
         </div>
 
         {/* Info Sidebar Desktop */}
-        <div className="hidden lg:flex w-80 bg-slate-50 dark:bg-slate-950/50 border-l border-white/5 p-12 flex-col gap-12 overflow-y-auto shrink-0">
+        <div className="hidden lg:flex w-80 bg-slate-50 dark:bg-slate-950/50 border-l border-white/5 p-6 md:p-12 flex-col gap-12 overflow-y-auto shrink-0">
           <div className="space-y-6">
              <div className="w-16 h-16 bg-white dark:bg-slate-800 rounded-3xl flex items-center justify-center shadow-2xl">
                 <Shield className="w-8 h-8 text-emerald-500" />

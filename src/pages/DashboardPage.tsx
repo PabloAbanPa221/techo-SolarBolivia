@@ -112,7 +112,7 @@ const DashboardPage: React.FC = () => {
     pendingLeads.length;
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-6 md:p-12 relative">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-4 sm:p-6 md:p-10 relative">
       <div className="max-w-7xl mx-auto">
         <header className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-12">
           <div>
@@ -616,7 +616,7 @@ const RecentRequestsList = ({
 );
 
 const ProfileStatusCard = ({ onComplete }: { onComplete: () => void }) => (
-  <div className="bg-slate-900 text-white p-10 rounded-[3rem] relative overflow-hidden flex flex-col justify-between">
+  <div className="bg-slate-900 text-white p-6 md:p-10 rounded-[3rem] relative overflow-hidden flex flex-col justify-between">
     <div className="relative z-10">
       <CheckCircle2 className="w-10 h-10 text-amber-500 mb-6" />
       <h3 className="text-3xl font-black mb-4 tracking-tight leading-tight">
@@ -1185,7 +1185,7 @@ const ProfileModal = ({ onClose }: { onClose: () => void }) => {
         onSubmit={handleSubmit}
         initial={{ scale: 0.9, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        className="relative bg-white dark:bg-slate-900 w-full max-w-lg p-10 rounded-[3rem] border border-slate-200 shadow-2xl space-y-6"
+        className="relative bg-white dark:bg-slate-900 w-full max-w-lg p-6 md:p-10 rounded-[3rem] border border-slate-200 shadow-2xl space-y-6"
       >
         <h3 className="text-2xl font-black tracking-tighter">Editar Perfil Empresa</h3>
 
@@ -1321,7 +1321,7 @@ const RespondLeadModal = ({
       <motion.div
         initial={{ scale: 0.9, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        className="relative bg-white dark:bg-slate-900 w-full max-w-xl p-10 rounded-[3rem] border border-slate-200 shadow-2xl space-y-8"
+        className="relative bg-white dark:bg-slate-900 w-full max-w-xl p-6 md:p-10 rounded-[3rem] border border-slate-200 shadow-2xl space-y-8"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-2xl font-black tracking-tighter">Responder Solicitud</h3>

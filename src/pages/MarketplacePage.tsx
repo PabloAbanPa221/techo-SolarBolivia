@@ -140,7 +140,7 @@ const MarketplacePage: React.FC = () => {
               Suministros y Servicios Verificados
             </motion.div>
 
-            <h1 className="text-6xl font-black text-slate-900 dark:text-white tracking-tighter mb-4">
+            <h1 className="text-4xl md:text-6xl font-black text-slate-900 dark:text-white tracking-tighter mb-4">
               Marketplace Solar
             </h1>
 
@@ -232,7 +232,7 @@ const MarketplacePage: React.FC = () => {
               {/* Empty State para instaladores */}
               {filteredInstallers.length === 0 ? (
                 <div className="md:col-span-2 lg:col-span-3">
-                  <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/40 p-10">
+                  <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/40 p-6 md:p-10">
                     <div className="text-slate-900 dark:text-white text-xl font-black tracking-tight mb-2">
                       Aún no hay instaladores disponibles
                     </div>
@@ -263,7 +263,7 @@ const MarketplacePage: React.FC = () => {
               {/* Empty State para productos */}
               {filteredProducts.length === 0 ? (
                 <div className="md:col-span-2 lg:col-span-4">
-                  <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/40 p-10">
+                  <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/40 p-6 md:p-10">
                     <div className="text-slate-900 dark:text-white text-xl font-black tracking-tight mb-2">
                       Aún no hay productos publicados
                     </div>

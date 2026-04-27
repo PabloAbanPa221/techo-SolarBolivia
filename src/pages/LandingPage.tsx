@@ -182,9 +182,9 @@ const LandingPage: React.FC = () => {
       {/* HERO */}
       <section className="relative overflow-hidden pt-24 pb-16 min-h-screen flex items-center">
         <div className="absolute inset-0 landing-grid opacity-25" />
-        <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[1100px] h-[700px] bg-amber-500/10 blur-[140px] rounded-full -z-10" />
-        <div className="absolute top-24 right-0 w-[700px] h-[500px] bg-orange-500/10 blur-[120px] rounded-full -z-10" />
-        <div className="absolute bottom-0 left-0 w-[500px] h-[300px] bg-cyan-500/10 blur-[110px] rounded-full -z-10" />
+        <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[90vw] max-w-[1100px] h-[55vh] max-h-[700px] bg-amber-500/10 blur-[140px] rounded-full -z-10" />
+        <div className="absolute top-24 right-0 w-[80vw] max-w-[700px] h-[45vh] max-h-[500px] bg-orange-500/10 blur-[120px] rounded-full -z-10" />
+        <div className="absolute bottom-0 left-0 w-[70vw] max-w-[500px] h-[35vh] max-h-[300px] bg-cyan-500/10 blur-[110px] rounded-full -z-10" />
 
         <div className="max-w-6xl mx-auto px-6 w-full">
           <div className="grid lg:grid-cols-2 gap-10 items-center">
@@ -200,7 +200,7 @@ const LandingPage: React.FC = () => {
 
               <h1
                 ref={heroTitleRef}
-                className="mt-6 text-5xl md:text-6xl xl:text-7xl font-black tracking-tight leading-[1.02]"
+                className="mt-6 text-4xl sm:text-5xl md:text-6xl xl:text-7xl font-black tracking-tight leading-[1.02]"
               >
                 Calcula tu potencial solar con{' '}
                 <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 to-orange-500">
@@ -474,7 +474,7 @@ const LandingPage: React.FC = () => {
         <div className="max-w-6xl mx-auto px-6">
           <div
             ref={ctaRef}
-            className="rounded-[2.5rem] border border-white/10 bg-gradient-to-br from-amber-500/15 to-white/0 p-10 md:p-14 overflow-hidden relative"
+            className="rounded-[2.5rem] border border-white/10 bg-gradient-to-br from-amber-500/15 to-white/0 p-6 md:p-10 lg:p-14 overflow-hidden relative"
           >
             <div className="absolute -top-24 -right-24 w-[380px] h-[380px] bg-amber-500/10 blur-[90px] rounded-full" />
 

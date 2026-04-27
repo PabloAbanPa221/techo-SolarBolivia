@@ -790,7 +790,7 @@ const MapAnalysisPage: React.FC = () => {
           {/* Panel manual */}
           {step === 1 && !datasetMode && (
             <div className="absolute top-24 left-6 z-[1200] md:top-28 md:left-8">
-              <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-[2rem] border border-slate-200 dark:border-slate-800 shadow-2xl p-4 w-[300px]">
+              <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-[2rem] border border-slate-200 dark:border-slate-800 shadow-2xl p-4 w-[min(92vw,300px)]">
                 <div className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400 mb-2">
                   Delimitación manual
                 </div>
@@ -1001,7 +1001,7 @@ const MapAnalysisPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="flex-1 overflow-y-auto no-scrollbar p-8 xl:p-10">
+                  <div className="flex-1 overflow-y-auto no-scrollbar p-4 sm:p-6 xl:p-6 md:p-10">
                     {isDetecting ? (
                       <div className="h-full flex flex-col items-center justify-center text-center space-y-10">
                         <div className="relative">
@@ -1671,7 +1671,7 @@ const StepReport = ({ onGoToMarketplace }: { onGoToMarketplace: () => void }) =>
         )}
       </AnimatePresence>
 
-      <motion.div initial={{ opacity: 0, y: 18, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.45 }} className="bg-gradient-to-br from-emerald-500 to-emerald-600 p-10 rounded-[3.5rem] text-white shadow-[0_30px_60px_-15px_rgba(16,185,129,0.3)] relative overflow-hidden">
+      <motion.div initial={{ opacity: 0, y: 18, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.45 }} className="bg-gradient-to-br from-emerald-500 to-emerald-600 p-6 md:p-10 rounded-[2rem] md:rounded-[3.5rem] text-white shadow-[0_30px_60px_-15px_rgba(16,185,129,0.3)] relative overflow-hidden">
         {roofSource === 'fallback' && fallbackNote && (
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 p-6 rounded-[2.5rem] shadow-sm">
             <div className="text-[10px] font-black uppercase tracking-[0.3em] text-amber-600 mb-2">Apoyo de detección</div>
@@ -1849,22 +1849,22 @@ const MarketplaceOverlay = ({ onBack, installers }: { onBack: () => void; instal
   return (
     <motion.div key="marketplace-full" initial={{ opacity: 0, scale: 0.95, x: 100 }} animate={{ opacity: 1, scale: 1, x: 0 }} exit={{ opacity: 0, scale: 1.05, x: 100 }} className="absolute inset-0 z-[1000] bg-white dark:bg-slate-950 overflow-y-auto no-scrollbar">
       <div className="max-w-7xl mx-auto px-16 py-24">
-        <div className="flex items-center gap-10 mb-20">
+        <div className="flex flex-col md:flex-row md:items-center gap-6 md:gap-10 mb-10 md:mb-20">
           <button onClick={onBack} className="p-8 bg-white dark:bg-slate-900 rounded-[3rem] shadow-2xl hover:bg-slate-50 active:scale-95 transition-all border border-slate-100 dark:border-slate-800" type="button">
             <ArrowLeft className="w-10 h-10 text-slate-900 dark:text-white" />
           </button>
           <div>
-            <h2 className="text-7xl font-black tracking-tighter leading-none mb-4">Proveedores</h2>
+            <h2 className="text-4xl md:text-7xl font-black tracking-tighter leading-none mb-4">Proveedores</h2>
             <p className="text-slate-500 font-bold text-2xl uppercase tracking-widest opacity-60">Instalación garantizada en toda Bolivia.</p>
           </div>
         </div>
 
         <MarketplaceSummary />
 
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-12 mt-20">
+        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-12 mt-10 md:mt-20">
           {top.length === 0 ? (
             <div className="md:col-span-2 lg:col-span-3">
-              <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/40 p-10">
+              <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/40 p-6 md:p-6 md:p-10">
                 <div className="text-slate-900 dark:text-white text-xl font-black tracking-tight mb-2">Aún no hay instaladores aprobados</div>
                 <div className="text-slate-500 font-medium max-w-2xl">Cuando existan instaladores aprobados en Supabase, aparecerán aquí automáticamente.</div>
               </div>

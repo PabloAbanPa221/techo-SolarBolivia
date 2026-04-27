@@ -90,7 +90,7 @@ export const InstallerDetailModal: React.FC<InstallerDetailModalProps> = ({ inst
         initial={{ scale: 0.9, y: 20, opacity: 0 }}
         animate={{ scale: 1, y: 0, opacity: 1 }}
         exit={{ scale: 0.9, y: 20, opacity: 0 }}
-        className="relative w-full max-w-6xl h-full max-h-[92vh] bg-white dark:bg-slate-900 rounded-[3.5rem] shadow-[0_50px_100px_-20px_rgba(0,0,0,0.5)] overflow-hidden flex flex-col md:flex-row border border-slate-200 dark:border-white/5"
+        className="relative w-full max-w-6xl h-full max-h-[92vh] bg-white dark:bg-slate-900 rounded-[2rem] md:rounded-[3.5rem] shadow-[0_50px_100px_-20px_rgba(0,0,0,0.5)] overflow-hidden flex flex-col md:flex-row border border-slate-200 dark:border-white/5"
       >
         <button onClick={onClose} className="absolute top-8 right-8 z-50 p-2.5 bg-white dark:bg-slate-800 rounded-full hover:bg-amber-500 hover:text-white transition-all shadow-xl border border-slate-100 dark:border-slate-700">
           <X className="w-5 h-5" />
@@ -228,11 +228,11 @@ export const InstallerDetailModal: React.FC<InstallerDetailModalProps> = ({ inst
 
             {step === 'success' && (
               <motion.div key="step-success" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="h-full flex flex-col items-center justify-center p-20 text-center">
-                <div className="w-40 h-40 bg-emerald-500/10 rounded-[4rem] flex items-center justify-center mb-12 relative">
+                <div className="w-28 h-28 md:w-40 md:h-40 bg-emerald-500/10 rounded-[4rem] flex items-center justify-center mb-12 relative">
                   <CheckCircle2 className="w-20 h-20 text-emerald-500" />
                   <motion.div animate={{ scale: [1, 1.2, 1], opacity: [0.5, 0, 0.5] }} transition={{ repeat: Infinity, duration: 2 }} className="absolute inset-0 border-4 border-emerald-500 rounded-[4rem]" />
                 </div>
-                <h3 className="text-6xl font-black tracking-tighter mb-6 leading-none">¡Recibido!</h3>
+                <h3 className="text-4xl md:text-6xl font-black tracking-tighter mb-6 leading-none">¡Recibido!</h3>
                 <p className="text-slate-500 text-xl font-medium max-w-lg mb-16">
                   {installer.name} ha recibido tu análisis. Te contactarán pronto.
                 </p>

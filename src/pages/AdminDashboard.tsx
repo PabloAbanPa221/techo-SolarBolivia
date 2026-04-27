@@ -460,7 +460,7 @@ const AdminDashboard: React.FC = () => {
   if (!isAdmin) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-6 md:p-12">
-        <div className="max-w-4xl mx-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[2.5rem] p-10 shadow-sm">
+        <div className="max-w-4xl mx-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[2.5rem] p-5 md:p-10 shadow-sm">
           <div className="inline-flex items-center gap-2 px-3 py-1 bg-rose-500/10 text-rose-600 rounded-full text-[10px] font-black uppercase tracking-widest mb-4">
             <ShieldCheck className="w-3 h-3" /> Acceso restringido
           </div>
@@ -938,8 +938,8 @@ const AdminDashboard: React.FC = () => {
                   <p className="text-slate-500 font-medium text-sm">Empresas esperando validación para el marketplace.</p>
                 </div>
 
-                {loadingInstallers && <div className="p-10 text-sm font-bold text-slate-500">Cargando postulantes...</div>}
-                {!loadingInstallers && errInstallers && <div className="p-10 text-sm font-bold text-red-600">{errInstallers}</div>}
+                {loadingInstallers && <div className="p-5 md:p-10 text-sm font-bold text-slate-500">Cargando postulantes...</div>}
+                {!loadingInstallers && errInstallers && <div className="p-5 md:p-10 text-sm font-bold text-red-600">{errInstallers}</div>}
 
                 {!loadingInstallers && !errInstallers && applicants.length === 0 ? (
                   <div className="p-16 md:p-20 text-center space-y-4">
@@ -1098,8 +1098,8 @@ const AdminDashboard: React.FC = () => {
                   </div>
                 </div>
 
-                {loadingInstallers && <div className="p-10 text-sm font-bold text-slate-500">Cargando instaladores...</div>}
-                {!loadingInstallers && errInstallers && <div className="p-10 text-sm font-bold text-red-600">{errInstallers}</div>}
+                {loadingInstallers && <div className="p-5 md:p-10 text-sm font-bold text-slate-500">Cargando instaladores...</div>}
+                {!loadingInstallers && errInstallers && <div className="p-5 md:p-10 text-sm font-bold text-red-600">{errInstallers}</div>}
 
                 {!loadingInstallers && !errInstallers ? (
                   <>
@@ -1176,7 +1176,7 @@ const AdminDashboard: React.FC = () => {
                         </div>
                       ))}
                       {activeInstallers.length === 0 && (
-                        <div className="p-10 text-sm font-bold text-slate-400">No hay instaladores aprobados.</div>
+                        <div className="p-5 md:p-10 text-sm font-bold text-slate-400">No hay instaladores aprobados.</div>
                       )}
                     </div>
                   </>
@@ -1263,7 +1263,7 @@ const AdminDashboard: React.FC = () => {
                       </button>
                     </div>
                   ))}
-                  {products.length === 0 && <div className="p-10 text-sm font-bold text-slate-400">No hay productos.</div>}
+                  {products.length === 0 && <div className="p-5 md:p-10 text-sm font-bold text-slate-400">No hay productos.</div>}
                 </div>
               </div>
             </motion.div>
@@ -1358,7 +1358,7 @@ const AdminDashboard: React.FC = () => {
                               </td>
                               <td className="px-8 py-6">
                                 <input
-                                  className="w-full min-w-[200px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950/40 border border-slate-200 dark:border-white/10 text-sm font-bold"
+                                  className="w-full min-w-0 w-full sm:min-w-[200px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950/40 border border-slate-200 dark:border-white/10 text-sm font-bold"
                                   placeholder="Notas (opcional)"
                                   value={docNotes[d.id] ?? d.notes ?? ''}
                                   onChange={(e) => setDocNotes((prev) => ({ ...prev, [d.id]: e.target.value }))}
@@ -1441,7 +1441,7 @@ const AdminDashboard: React.FC = () => {
                         </div>
                       ))}
                       {installerDocs.length === 0 && (
-                        <div className="p-10 text-sm font-bold text-slate-400 text-center">No hay documentos para mostrar.</div>
+                        <div className="p-5 md:p-10 text-sm font-bold text-slate-400 text-center">No hay documentos para mostrar.</div>
                       )}
                     </div>
                   </>

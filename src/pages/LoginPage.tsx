@@ -186,7 +186,7 @@ const LoginPage: React.FC = () => {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
-            className="w-full max-w-md bg-white dark:bg-slate-900/80 backdrop-blur-xl p-10 md:p-12 rounded-[3rem] border border-slate-200 dark:border-white/5 shadow-2xl"
+            className="w-full max-w-md bg-white dark:bg-slate-900/80 backdrop-blur-xl p-6 md:p-10 rounded-[2rem] md:rounded-[4rem] border border-slate-200 dark:border-white/5 shadow-2xl"
           >
             <div className="text-center mb-8">
               <div className="w-16 h-16 bg-amber-500/10 rounded-3xl flex items-center justify-center mx-auto mb-6">
@@ -281,7 +281,7 @@ const LoginPage: React.FC = () => {
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -10 }}
-            className="w-full max-w-2xl bg-white dark:bg-slate-900 p-10 md:p-14 rounded-[3.5rem] border border-slate-200 dark:border-white/5 shadow-2xl"
+            className="w-full max-w-2xl bg-white dark:bg-slate-900 p-6 md:p-10 lg:p-14 rounded-[2rem] md:rounded-[3.5rem] border border-slate-200 dark:border-white/5 shadow-2xl"
           >
             <button
               type="button"
@@ -357,7 +357,7 @@ const LoginPage: React.FC = () => {
             key="success"
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="w-full max-w-md bg-white dark:bg-slate-900 p-12 rounded-[4rem] text-center border border-slate-200 dark:border-white/5 shadow-2xl"
+            className="w-full max-w-md bg-white dark:bg-slate-900 p-6 md:p-12 rounded-[2rem] md:rounded-[3rem] text-center border border-slate-200 dark:border-white/5 shadow-2xl"
           >
             <div className="w-24 h-24 bg-emerald-500/10 rounded-[2.5rem] flex items-center justify-center mx-auto mb-8">
               <CheckCircle2 className="w-12 h-12 text-emerald-500" />

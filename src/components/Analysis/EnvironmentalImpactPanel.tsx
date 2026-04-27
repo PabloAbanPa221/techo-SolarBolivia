@@ -72,7 +72,7 @@ const StageShell: React.FC<{
     animate={{ opacity: 1, y: 0, scale: 1 }}
     exit={{ opacity: 0, y: -18, scale: 0.99 }}
     transition={{ duration: 0.45 }}
-    className="bg-white dark:bg-slate-900 rounded-[3.25rem] border border-slate-200 dark:border-slate-800 shadow-[0_35px_80px_-30px_rgba(0,0,0,0.35)] p-8 md:p-10"
+    className="bg-white dark:bg-slate-900 rounded-[3.25rem] border border-slate-200 dark:border-slate-800 shadow-[0_35px_80px_-30px_rgba(0,0,0,0.35)] p-5 sm:p-6 md:p-10"
   >
     <div className="flex items-center gap-4 mb-8">
       <div className="w-16 h-16 rounded-[1.6rem] bg-gradient-to-br from-amber-100 to-emerald-100 dark:from-slate-800 dark:to-slate-800 flex items-center justify-center text-amber-600 shadow-inner">
@@ -193,7 +193,7 @@ const TreesStage: React.FC<{ trees: number }> = ({ trees }) => {
         </div>
 
         <div className="text-center">
-          <div className="text-7xl md:text-8xl font-black tracking-tight text-slate-900 dark:text-white leading-none">
+          <div className="text-4xl sm:text-6xl md:text-8xl font-black tracking-tight text-slate-900 dark:text-white leading-none">
             <CountUp value={trees} duration={1.25} decimals={1} />
           </div>
           <div className="mt-3 text-lg text-slate-500 font-medium">
@@ -237,7 +237,7 @@ const Co2Stage: React.FC<{ annualKg: number }> = ({ annualKg }) => {
         </div>
 
         <div className="text-center">
-          <div className="text-7xl md:text-8xl font-black tracking-tight text-slate-900 dark:text-white leading-none">
+          <div className="text-4xl sm:text-6xl md:text-8xl font-black tracking-tight text-slate-900 dark:text-white leading-none">
             <CountUp value={annualKg} duration={1.25} decimals={1} /> kg
           </div>
           <div className="mt-3 text-lg text-slate-500 font-medium">
@@ -261,7 +261,7 @@ const NetStage: React.FC<{
       subtitle="Incluso descontando la huella inicial de fabricación, el sistema conserva una ventaja ambiental contundente."
       icon={<TrendingUp className="w-7 h-7" />}
     >
-      <div className="rounded-[2.75rem] bg-gradient-to-br from-slate-900 via-emerald-900 to-teal-900 text-white p-8 md:p-10 min-h-[320px] flex flex-col justify-center shadow-[0_30px_70px_-20px_rgba(0,0,0,0.4)]">
+      <div className="rounded-[2.75rem] bg-gradient-to-br from-slate-900 via-emerald-900 to-teal-900 text-white p-5 sm:p-6 md:p-10 min-h-[320px] flex flex-col justify-center shadow-[0_30px_70px_-20px_rgba(0,0,0,0.4)]">
         <div className="w-full h-6 rounded-full bg-white/10 overflow-hidden mb-8">
           <motion.div
             initial={{ width: 0 }}
@@ -271,7 +271,7 @@ const NetStage: React.FC<{
           />
         </div>
 
-        <div className="text-7xl md:text-8xl font-black tracking-tight leading-none">
+        <div className="text-4xl sm:text-6xl md:text-8xl font-black tracking-tight leading-none">
           <CountUp value={netKg} duration={1.45} decimals={1} /> kg
         </div>
 
@@ -441,7 +441,7 @@ export const EnvironmentalImpactPanel: React.FC<Props> = ({ results, onSequenceD
     <div className="space-y-8">
       <PremiumHighlights />
 
-      <div className="rounded-[3rem] bg-gradient-to-br from-slate-950 via-slate-900 to-emerald-950 text-white p-8 md:p-10 shadow-[0_40px_90px_-30px_rgba(0,0,0,0.55)] border border-white/10">
+      <div className="rounded-[3rem] bg-gradient-to-br from-slate-950 via-slate-900 to-emerald-950 text-white p-5 sm:p-6 md:p-10 shadow-[0_40px_90px_-30px_rgba(0,0,0,0.55)] border border-white/10">
         <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6">
           <div>
             <div className="text-[11px] font-black uppercase tracking-[0.35em] text-white/50">
@@ -485,7 +485,7 @@ export const EnvironmentalImpactPanel: React.FC<Props> = ({ results, onSequenceD
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -14 }}
             transition={{ duration: 0.45 }}
-            className="bg-gradient-to-r from-emerald-500 to-teal-500 text-white rounded-[3rem] p-8 md:p-10 shadow-[0_25px_60px_-20px_rgba(16,185,129,0.45)]"
+            className="bg-gradient-to-r from-emerald-500 to-teal-500 text-white rounded-[3rem] p-5 sm:p-6 md:p-10 shadow-[0_25px_60px_-20px_rgba(16,185,129,0.45)]"
           >
             <div className="flex items-center gap-3 mb-3">
               <CheckCircle2 className="w-6 h-6" />
